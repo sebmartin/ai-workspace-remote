@@ -1,8 +1,10 @@
+import re
+
 import pytest
 
 from aiwrlib.compose import compose_env, stack_compose_argv
 from aiwrlib.layout import Checkout, load_stack
-from aiwrlib.lifecycle import run_verb
+from aiwrlib.lifecycle import backup_now, login, run_verb, shell, smb_info
 from aiwrlib.samba import samba_argv
 from aiwrlib.ui import AiwrError
 from conftest import init_host_for_tests, make_stack
@@ -145,3 +147,59 @@ def test_up_refuses_src_mount_containing_checkout(checkout, tmp_path):
     with pytest.raises(AiwrError, match="contains this checkout"):
         run_verb(co, "up", "a", [], recorder(calls))
     assert not calls
+
+
+def test_login_builds_then_runs_auth(checkout, tmp_path):
+    co, base = _setup(checkout, tmp_path, "a")
+    calls = []
+    assert login(co, "a", "chat", recorder(calls)) == 0
+    assert [c[len(base):] for c in calls] == [
+        ["--profile", "build-only", "build", "claude-base"],
+        ["build", "chat"],
+        ["run", "--rm", "--no-deps", "chat", "claude", "auth", "login"]]
+
+
+def test_login_refuses_backup(checkout, tmp_path):
+    co, _ = _setup(checkout, tmp_path, "a")
+    calls = []
+    with pytest.raises(AiwrError):
+        login(co, "a", "backup", recorder(calls))
+    assert not calls
+
+
+def test_login_refuses_src_mount_containing_checkout(checkout, tmp_path):
+    co, _ = _setup(checkout, tmp_path, "a")
+    env_file = checkout / "stacks/a/stack.env"
+    lines = [f"SRC_MOUNT={checkout.parent}" if l.startswith("SRC_MOUNT=") else l
+             for l in env_file.read_text().splitlines()]
+    env_file.write_text("\n".join(lines) + "\n")
+    calls = []
+    with pytest.raises(AiwrError, match="contains this checkout"):
+        login(co, "a", "code", recorder(calls))
+    assert not calls
+
+
+def test_shell_and_backup_now(checkout, tmp_path):
+    co, base = _setup(checkout, tmp_path, "a")
+    calls = []
+    assert shell(co, "a", "code", recorder(calls)) == 0
+    assert calls[0][len(base):] == ["exec", "code", "bash"]
+    calls.clear()
+    assert backup_now(co, "a", recorder(calls)) == 0
+    assert [c[len(base):] for c in calls] == [
+        ["exec", "backup", "/opt/aiwr/commit.sh"],
+        ["exec", "backup", "/opt/aiwr/transcripts.sh"]]
+
+
+def test_backup_now_runs_second_job_after_a_failure(checkout, tmp_path):
+    co, _ = _setup(checkout, tmp_path, "a")
+    calls, rcs = [], iter([3, 1])
+    rc = backup_now(co, "a", lambda argv, env: (calls.append(argv), next(rcs))[1])
+    assert rc == 3 and len(calls) == 2
+
+
+def test_smb_info_lists_each_share(checkout, tmp_path):
+    co, _ = _setup(checkout, tmp_path, "a", "b")
+    out = smb_info(co)
+    assert re.search(r"smb://\S+/a\b", out) and re.search(r"smb://\S+/b\b", out)
+    assert "aiwrtest" in out and (checkout / "secrets/smb_password").read_text() in out

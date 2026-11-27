@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from .hostinit import init_host
-from .lifecycle import run_verb
+from .lifecycle import backup_now, login, plugins, run_verb, shell, smb_info
 from .layout import Checkout, load_stack
 from .roles import add_role
 from .stackinit import init_stack
@@ -80,6 +80,17 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
             return 0
         if args.verb in ("up", "down", "restart", "build", "logs", "ps"):
             return run_verb(co, args.verb, args.stack, args.roles)
+        if args.verb == "login":
+            return login(co, args.stack, args.role)
+        if args.verb == "shell":
+            return shell(co, args.stack, args.role)
+        if args.verb == "plugins":
+            return plugins(co, args.stack, args.role)
+        if args.verb == "backup-now":
+            return backup_now(co, args.stack)
+        if args.verb == "smb":
+            print(smb_info(co))
+            return 0
         return _stub(co, args)
     except AiwrError as e:
         print(f"\n\033[31m{e.message}\033[0m", file=sys.stderr)
