@@ -3,12 +3,23 @@ import argparse
 import sys
 from pathlib import Path
 
+from .hostinit import init_host
 from .layout import Checkout, load_stack
 from .ui import AiwrError
 
 
 def _stub(*_args) -> int:
     raise AiwrError("not implemented")
+
+
+def _answers(pairs: list[str]) -> dict[str, str]:
+    answers = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key:
+            raise AiwrError(f"--set takes KEY=VALUE, not {pair!r}.")
+        answers[key] = value
+    return answers
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -54,6 +65,9 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
         # name a stack that does not exist yet.
         if args.verb != "init" and getattr(args, "stack", None):
             load_stack(co, args.stack)
+        if args.verb == "init" and not args.stack:
+            init_host(co, _answers(args.set))
+            return 0
         return _stub(co, args)
     except AiwrError as e:
         print(f"\n\033[31m{e.message}\033[0m", file=sys.stderr)
