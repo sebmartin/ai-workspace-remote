@@ -85,10 +85,15 @@ def add_role(checkout: Checkout, stack: Stack, role: str, template: str | None =
         raise AiwrError(f"There is no role template named {template!r}.",
                         f"The templates in {base} are: {', '.join(names)}.")
 
-    shutil.copytree(source, dest)
+    # Finder leaves .DS_Store and ._* files in any folder it opens. They are
+    # no part of a role, and they are binary.
+    shutil.copytree(source, dest, ignore=shutil.ignore_patterns(".DS_Store", "._*"))
     for f in sorted(dest.rglob("*")):
         if f.is_file():
-            text = f.read_text()
+            try:
+                text = f.read_text()
+            except UnicodeDecodeError:
+                continue  # not text, so it names no role
             if PLACEHOLDER in text:
                 f.write_text(text.replace(PLACEHOLDER, role))
     did(f"created role {role} in {dest}, from templates/roles/{template}")

@@ -11,7 +11,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 EXCLUDE = {".git", "stacks", "host.env", "secrets", ".aiwr", ".dev-work",
-           "old-version", "__pycache__", ".pytest_cache"}
+           "old-version", "__pycache__", ".pytest_cache", ".DS_Store", "._*"}
 
 from aiwrlib.cli import main  # noqa: E402
 from aiwrlib.layout import Checkout, Stack, load_stack  # noqa: E402

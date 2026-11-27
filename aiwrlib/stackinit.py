@@ -13,7 +13,8 @@ from pathlib import Path
 
 from .envfile import read_env, set_env_key
 from .layout import Checkout, Stack, check_src_mount, list_stacks, load_stack, validate_name
-from .owner import check_owner, ensure_dir, owner_write, run_as
+from .owner import (check_can_act_as, check_owner, ensure_dir, exists, is_dir, list_dir,
+                    owner_write, read_text, run_as)
 from .roles import add_role, ensure_role_runtime
 from .ui import AiwrError, ask, did, note, ok
 
@@ -169,17 +170,21 @@ def _collect(checkout: Checkout, current: Mapping[str, str],
 def _check(checkout: Checkout, values: Mapping[str, str]) -> None:
     """Every refusal, before anything is written."""
     check_src_mount(checkout, Path(values["SRC_MOUNT"]))
-    uid = int(values["WORKSPACE_UID"])
+    uid, gid = int(values["WORKSPACE_UID"]), int(values["WORKSPACE_GID"])
     for key in ("AIWR_ROOT", "WORKSPACE_PATH", "SRC_MOUNT"):
         path = Path(values[key])
-        if path.exists():
-            check_owner(path, uid)
+        if exists(path, uid, gid):
+            check_owner(path, uid, gid)
     ws = Path(values["WORKSPACE_PATH"])
-    if ws.is_dir() and not (ws / ".git").exists() and any(ws.iterdir()):
+    if is_dir(ws, uid, gid) and not exists(ws / ".git", uid, gid) and list_dir(ws, uid, gid):
         raise AiwrError(
             f"{ws} has files in it but is not a git repository.",
             "Either run 'git init' there yourself, or move those files aside and "
             "copy in a workspace that is already a repo.")
+    # Every step below acts as the stack's uid. Finding out here that it
+    # cannot means no stack.env or root is left behind for a uid that does
+    # not work.
+    check_can_act_as(uid, gid, home=values["AIWR_ROOT"])
 
 
 def _write_stack_env(checkout: Checkout, name: str, values: Mapping[str, str]) -> None:
@@ -197,11 +202,11 @@ def _write_stack_env(checkout: Checkout, name: str, values: Mapping[str, str]) -
 
 
 def _prepare_workspace(stack: Stack) -> None:
-    ws, uid, gid = stack.workspace, stack.uid, stack.gid
+    ws, uid, gid, home = stack.workspace, stack.uid, stack.gid, stack.root
     if ensure_dir(ws, uid, gid, None):
         did(f"created {ws}")
-    if not (ws / ".git").exists():
-        run_as(["git", "init", "-q", "-b", "main", ws], uid, gid)
+    if not exists(ws / ".git", uid, gid):
+        run_as(["git", "init", "-q", "-b", "main", ws], uid, gid, home=home)
         did(f"git init {ws}")
 
     # WARNINGS.md is a live status file the backup jobs write. Ignoring it
@@ -209,7 +214,7 @@ def _prepare_workspace(stack: Stack) -> None:
     # timestamp: in the tree it would change the commit every hour and defeat
     # the no-op idle tick.
     gi = ws / ".gitignore"
-    text = gi.read_text() if gi.exists() else ""
+    text = read_text(gi, uid, gid) or ""
     present = set(text.splitlines())
     missing = [line for line in GITIGNORE_LINES if line not in present]
     if missing:
@@ -222,12 +227,13 @@ def _prepare_workspace(stack: Stack) -> None:
     # problem that is not one. Give it something to start from. Only
     # read-only git commands run otherwise, so an existing workspace's index
     # is never rewritten.
-    head = run_as(["git", "-C", ws, "rev-parse", "--verify", "-q", "HEAD"], uid, gid, check=False)
+    head = run_as(["git", "-C", ws, "rev-parse", "--verify", "-q", "HEAD"], uid, gid,
+                  check=False, home=home)
     if head.returncode != 0:
-        run_as(["git", "-C", ws, "add", ".gitignore"], uid, gid)
+        run_as(["git", "-C", ws, "add", ".gitignore"], uid, gid, home=home)
         run_as(["git", "-C", ws, "-c", "user.name=ai-workspace-remote",
                 "-c", "user.email=init@localhost", "-c", "commit.gpgsign=false",
-                "commit", "-q", "-m", "Initial commit"], uid, gid)
+                "commit", "-q", "-m", "Initial commit"], uid, gid, home=home)
         did(f"made the first commit in {ws}")
     ok(f"workspace {ws}")
 
@@ -236,15 +242,16 @@ def _prepare_backup(stack: Stack) -> None:
     # No ownership check: a cifs mount is often owned by another uid. Creating
     # the repo as the stack's uid is the check that it can write here.
     target, uid, gid = stack.backup, stack.uid, stack.gid
-    if not target.is_dir():
+    if not is_dir(target, uid, gid):
         if run_as(["mkdir", "-p", target], uid, gid, check=False).returncode != 0:
             raise AiwrError(f"Cannot create {target}.",
                             f"Mount the storage there first, or check it is writable "
                             f"by uid {uid}.")
         did(f"created {target}")
     repo = target / "workspace.git"
-    if not repo.exists():
-        r = run_as(["git", "init", "--bare", "-q", "-b", "main", repo], uid, gid, check=False)
+    if not exists(repo, uid, gid):
+        r = run_as(["git", "init", "--bare", "-q", "-b", "main", repo], uid, gid,
+                   check=False, home=stack.root)
         if r.returncode != 0:
             raise AiwrError(
                 f"Cannot write to {target}.",
@@ -256,7 +263,7 @@ def _prepare_backup(stack: Stack) -> None:
     # Last, so it is only ever there once everything above worked. The jobs
     # treat its absence as "the storage is not mounted" and refuse to write.
     marker = target / ".aiwr-backup"
-    if not marker.exists():
+    if not exists(marker, uid, gid):
         owner_write(marker, "", uid, gid)
         did(f"marked {target} as backup storage")
     ok(f"backup storage {target}")
@@ -269,7 +276,7 @@ def _prepare_src(stack: Stack) -> None:
     # Never overwritten: an existing one knows more about how the directory
     # is used than this does.
     readme = src / "CLAUDE.md"
-    if not readme.exists():
+    if not exists(readme, stack.uid, stack.gid):
         owner_write(readme, SRC_README, stack.uid, stack.gid)
         did(f"wrote a starter CLAUDE.md in {src}")
     ok(f"source folder {src}, mounted at /src")

@@ -64,6 +64,19 @@ def test_add_role_from_code(checkout, tmp_path):
     assert load_stack(Checkout(checkout), "a").roles == ["chat", "code", "review"]
 
 
+def test_add_role_skips_finder_files_and_binary_files(checkout, tmp_path):
+    make_stack(checkout, "a", tmp_path)
+    template = checkout / "templates/roles/code"
+    (template / ".DS_Store").write_bytes(b"\x00\x00\x00\x01Bud1\xff\xfe")
+    (template / "._compose.yml").write_bytes(b"\x00\x05\x16\x07\xff")
+    (template / "icon.bin").write_bytes(b"\xff\xfe__ROLE__\x80")
+    assert main(["add-role", "a", "review", "--from", "code"], checkout=checkout) == 0
+    dest = checkout / "stacks/a/roles/review"
+    assert not (dest / ".DS_Store").exists() and not (dest / "._compose.yml").exists()
+    assert (dest / "icon.bin").read_bytes() == b"\xff\xfe__ROLE__\x80"
+    assert "__ROLE__" not in (dest / "compose.yml").read_text()
+
+
 @pytest.mark.parametrize("args", [["add-role", "a", "chat"], ["add-role", "a", "backup", "--from", "chat"],
                                   ["add-role", "a", "projects", "--from", "chat"], ["add-role", "a", "x", "--from", "nope"]])
 def test_add_role_refusals(checkout, tmp_path, args):
