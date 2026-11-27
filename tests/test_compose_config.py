@@ -65,3 +65,16 @@ def test_spaces_and_apostrophes_reach_compose(stacks):
     assert config_json(co, a)["services"]["chat"]["environment"]["GIT_USER_NAME"] == "O'Brien"
     ws = {v["target"]: v["source"] for v in config_json(co, b)["services"]["chat"]["volumes"]}["/workspace"]
     assert ws == str(b.workspace) and " " in ws
+
+
+def test_chat_gets_no_github_token(stacks):
+    s = config_json(*stacks[:2])["services"]["chat"]
+    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & set(s.get("environment") or {})
+
+
+def test_every_role_keeps_ai_workspace_config_in_its_home(stacks):
+    # The entrypoint seeds the plugin's default workspace only where this
+    # points, and the home is the only place it persists.
+    s = config_json(*stacks[:2])["services"]
+    for role in ["chat", "code", "review"]:
+        assert s[role]["environment"]["AI_WORKSPACE_CONFIG_DIR"] == "/config/ai-workspace"
