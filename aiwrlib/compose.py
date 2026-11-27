@@ -56,3 +56,24 @@ def config_json(checkout: Checkout, stack: Stack) -> dict:
         raise AiwrError(f"docker compose config failed for stack {stack.name}.",
                         proc.stderr.strip())
     return json.loads(proc.stdout)
+
+
+def verb_args(verb: str, *, services: bool, follow: bool = False,
+              samba: bool = False) -> list[str]:
+    """The compose arguments for a lifecycle verb, before any service names.
+
+    services says whether the caller named services: --remove-orphans is only
+    safe on a whole-project up. Samba always passes it, because a stack that
+    was removed leaves a stale mount behind, and refreshes its Debian base on
+    build. A role image builds FROM the local base, so stacks never --pull.
+    """
+    if verb == "up":
+        return ["up", "-d", "--build"] + (
+            [] if services and not samba else ["--remove-orphans"])
+    if verb == "build":
+        return ["build"] + (["--pull", "--no-cache"] if samba else ["--no-cache"])
+    if verb == "logs":
+        return ["logs", "--tail=100"] + (["-f"] if follow else [])
+    if verb in ("restart", "down", "ps"):
+        return [verb]
+    raise AiwrError(f"{verb} is not a lifecycle command.")

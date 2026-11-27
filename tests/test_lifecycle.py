@@ -3,6 +3,7 @@ import pytest
 from aiwrlib.compose import compose_env, stack_compose_argv
 from aiwrlib.layout import Checkout, load_stack
 from aiwrlib.lifecycle import run_verb
+from aiwrlib.samba import samba_argv
 from aiwrlib.ui import AiwrError
 from conftest import init_host_for_tests, make_stack
 
@@ -57,25 +58,30 @@ def test_up_builds_base_then_starts(checkout, tmp_path):
     co, base = _setup(checkout, tmp_path, "a")
     calls = []
     assert run_verb(co, "up", "a", [], recorder(calls)) == 0
-    assert [c[len(base):] for c in calls] == [
+    assert [c[len(base):] for c in calls[:2]] == [
         ["--profile", "build-only", "build", "claude-base"],
         ["up", "-d", "--build", "--remove-orphans"]]
+    assert calls[2] == samba_argv(co) + ["up", "-d", "--build", "--remove-orphans"]
+    assert len(calls) == 3
 
 
 def test_up_backup_only_skips_base(checkout, tmp_path):
     co, base = _setup(checkout, tmp_path, "a")
     calls = []
     run_verb(co, "up", "a", ["backup"], recorder(calls))
-    assert [c[len(base):] for c in calls] == [["up", "-d", "--build", "backup"]]
+    assert [c[len(base):] for c in calls[:1]] == [["up", "-d", "--build", "backup"]]
+    assert calls[1] == samba_argv(co) + ["up", "-d", "--build", "--remove-orphans"]
+    assert len(calls) == 2
 
 
 def test_up_role_builds_base_and_names_the_role(checkout, tmp_path):
     co, base = _setup(checkout, tmp_path, "a")
     calls = []
     run_verb(co, "up", "a", ["chat"], recorder(calls))
-    assert [c[len(base):] for c in calls] == [
+    assert [c[len(base):] for c in calls[:2]] == [
         ["--profile", "build-only", "build", "claude-base"],
         ["up", "-d", "--build", "chat"]]
+    assert len(calls) == 3 and calls[2][:3] == ["docker", "compose", "-p"] and calls[2][3] != "a"
 
 
 def test_failed_base_build_stops_up(checkout, tmp_path):

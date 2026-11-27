@@ -1,6 +1,7 @@
 """up, down, restart, build, logs and ps."""
-from .compose import Runner, compose_env, run, stack_compose_argv
+from .compose import Runner, compose_env, run, stack_compose_argv, verb_args
 from .layout import Checkout, Stack, check_src_mount, list_stacks, load_stack
+from .samba import samba_verb
 from .ui import AiwrError
 
 
@@ -32,38 +33,29 @@ def _verb_one(checkout: Checkout, verb: str, stack: Stack, services: list[str],
     env = compose_env(checkout, stack)
     if verb in ("up", "build", "restart"):
         check_src_mount(checkout, stack.src)
-    if verb == "up":
-        if not services or any(s in stack.roles for s in services):
-            rc = build_base(checkout, stack, runner)
-            if rc:
-                return rc
-        args = ["up", "-d", "--build"]
-        if not services:
-            args.append("--remove-orphans")
+    if verb == "up" and (not services or any(s in stack.roles for s in services)):
+        rc = build_base(checkout, stack, runner)
+        if rc:
+            return rc
     elif verb == "build":
         rc = build_base(checkout, stack, runner, fresh=True)
         if rc:
             return rc
-        args = ["build", "--no-cache"]
-    elif verb == "restart":
-        args = ["restart"]
-    elif verb == "down":
-        args = ["down"]
-    elif verb == "logs":
-        args = ["logs", "--tail=100"] + (["-f"] if follow else [])
-    elif verb == "ps":
-        args = ["ps"]
-    else:
-        raise AiwrError(f"{verb} is not a lifecycle command.")
+    args = verb_args(verb, services=bool(services), follow=follow)
     return runner(base + args + services, env)
 
 
 def run_verb(checkout: Checkout, verb: str, stack: str | None, services: list[str],
              runner: Runner = run) -> int:
+    """Samba is one project for the host, so it follows every up and, when no
+    stack is named, every other verb. Acting on one stack never stops it."""
     if stack is not None:
-        return _verb_one(checkout, verb, load_stack(checkout, stack), services,
-                         True, runner)
+        rc = _verb_one(checkout, verb, load_stack(checkout, stack), services,
+                       True, runner)
+        if verb == "up" and rc == 0:
+            rc = samba_verb(checkout, "up", runner)
+        return rc
     worst = 0
     for s in list_stacks(checkout):
         worst = max(worst, _verb_one(checkout, verb, s, services, False, runner))
-    return worst
+    return max(worst, samba_verb(checkout, verb, runner))

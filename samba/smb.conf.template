@@ -37,13 +37,17 @@
    cache directory = /var/lib/samba
    pid directory = /run/samba
 
-[workspace]
-   path = /workspace
+# aiwr writes one block per stack from here to the end of the file. Each
+# block is a string.Template; force user applies after authentication, so one
+# login writes into each share as that stack's uid.
+#@share
+[$share]
+   path = $path
    browseable = yes
    read only = no
-   valid users = claude
-   force user = claude
-   force group = claude
+   valid users = $login
+   force user = $unix_user
+   force group = $unix_user
 
    create mask = 0664
    force create mode = 0664
@@ -60,7 +64,7 @@
    fruit:delete_empty_adfiles = yes
    fruit:nfs_aces = no
 
-   # The claude-remote container writes this same tree without going through
+   # The role containers write this same tree without going through
    # Samba, so Samba cannot see those writes and cannot break a lease it has
    # handed out. Any client-side caching is therefore unsafe. Disabling
    # oplocks alone is not enough: modern macOS uses SMB2 leases.
