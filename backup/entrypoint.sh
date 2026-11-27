@@ -16,7 +16,7 @@ done
 
 [ -d "${WORKSPACE}" ] || die missing_workspace "${WORKSPACE} is not mounted"
 [ -d "${WORKSPACE}/.git" ] \
-  || die not_a_repo "${WORKSPACE} is not a git repository; run make init on the host"
+  || die not_a_repo "${WORKSPACE} is not a git repository; run ./aiwr init ${STACK_NAME:-<stack>} on the host"
 
 touch "${GIT_CONFIG_GLOBAL}"
 git config --global --replace-all safe.directory "${WORKSPACE}"

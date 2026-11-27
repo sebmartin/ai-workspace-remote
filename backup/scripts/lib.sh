@@ -7,7 +7,7 @@ WORKSPACE="/workspace"
 DEST="/backup"
 DEST_GIT_DIR="${DEST}/workspace.git"
 
-# Written by `make init` once the storage is mounted. An unmounted bind source
+# Written by `aiwr init` once the storage is mounted. An unmounted bind source
 # is an empty directory, and Docker creates one if it is missing, so without
 # this check git and rsync would write to the Docker host's own disk and report
 # success. This file is the only thing that tells the two apart.
@@ -69,7 +69,7 @@ trap 'rc=$?; trap - ERR; if [ $rc -ne 0 ]; then
   log error failed "rc=${rc}"
   warn_set "The ${JOB} job failed" \
     "It exited ${rc}. The last run did not complete." \
-    "docker compose logs backup"
+    "./aiwr logs ${STACK_NAME:-<stack>} backup"
 fi; exit $rc' ERR
 
 require_dest() {
@@ -77,6 +77,6 @@ require_dest() {
   log error dest_missing "no ${MARKER}"
   warn_set "The backup storage is not mounted" \
     "\`${MARKER}\` is missing, so ${DEST} is an empty directory rather than your backup storage. Nothing is being backed up. Writing anyway would fill the Docker host's own disk." \
-    "mount it on the Docker host, then run: make init"
+    "mount it on the Docker host, then run: ./aiwr init ${STACK_NAME:-<stack>}"
   exit 1
 }
