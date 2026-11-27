@@ -21,6 +21,8 @@ fi
 # share, so each of those users must exist. -o permits a duplicate id, which
 # is what happens when a gid collides with, say, `users`.
 share_names=""
+# Word splitting is the point: entries are space-separated.
+# shellcheck disable=SC2086
 for entry in ${AIWR_SHARES}; do
   name="${entry%%:*}"
   rest="${entry#*:}"
@@ -53,6 +55,7 @@ if ! testparm -s /etc/samba/smb.conf >/dev/null 2>/tmp/testparm.err; then
 fi
 
 # vfs_fruit missing would only show up later as strange macOS behaviour.
+# shellcheck disable=SC2086
 for name in ${share_names}; do
   if ! testparm -s --parameter-name='vfs objects' \
         --section-name="${name}" /etc/samba/smb.conf 2>/dev/null \

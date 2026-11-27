@@ -15,9 +15,12 @@ NAME_RE = r"^[a-z][a-z0-9-]{0,19}$"
 RESERVED_ROLES = {"backup", "claude-base", "samba", "projects", "todos",
                   "file-history", "plugins"}
 
+# A stack's name is its Samba share name, and these are Samba's own sections.
+RESERVED_STACKS = {"global", "homes", "printers"}
+
 
 def validate_name(kind: str, name: str) -> None:
-    if not re.fullmatch(NAME_RE, name):
+    if not re.fullmatch(NAME_RE, name) or (kind == "stack" and name in RESERVED_STACKS):
         raise AiwrError(
             f"{name!r} is not a valid {kind} name.",
             "Use 1 to 20 characters: a lowercase letter, then lowercase letters, "

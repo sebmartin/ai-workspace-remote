@@ -13,6 +13,12 @@ def test_invalid_names(name):
     with pytest.raises(AiwrError): validate_name("stack", name)
 
 
+@pytest.mark.parametrize("name", ["global", "homes", "printers"])
+def test_samba_section_names_are_not_stack_names(name):
+    with pytest.raises(AiwrError): validate_name("stack", name)
+    validate_name("role", name)
+
+
 def test_src_mount_containing_checkout_is_refused(tmp_path):
     co = Checkout(tmp_path / "src" / "aiwr"); co.root.mkdir(parents=True)
     with pytest.raises(AiwrError, match="contains this checkout"):
