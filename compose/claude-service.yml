@@ -30,6 +30,10 @@ services:
       # Not $HOME: mounting over the home would hide /home/claude/.local,
       # where Claude and uv are installed.
       CLAUDE_CONFIG_DIR: /config
+      # Where the ai-workspace plugin keeps its config, including the default
+      # workspace. Its own default is under ~/.config, which is not mounted.
+      # The entrypoint seeds /workspace there unless a value is already set.
+      AI_WORKSPACE_CONFIG_DIR: /config/ai-workspace
       WORKSPACE_UID: ${WORKSPACE_UID:-}
       WORKSPACE_GID: ${WORKSPACE_GID:-}
       TZ: ${TZ:-UTC}
