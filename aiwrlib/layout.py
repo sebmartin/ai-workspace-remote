@@ -17,7 +17,7 @@ RESERVED_ROLES = {"backup", "claude-base", "samba", "projects", "todos",
 
 
 def validate_name(kind: str, name: str) -> None:
-    if not re.match(NAME_RE, name):
+    if not re.fullmatch(NAME_RE, name):
         raise AiwrError(
             f"{name!r} is not a valid {kind} name.",
             "Use 1 to 20 characters: a lowercase letter, then lowercase letters, "

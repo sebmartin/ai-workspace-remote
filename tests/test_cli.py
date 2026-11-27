@@ -17,3 +17,8 @@ def test_help_runs_through_uv():
 def test_error_is_printed_and_returns_1(checkout, capsys):
     assert main(["up", "nosuchstack"], checkout=checkout) == 1
     assert "nosuchstack" in capsys.readouterr().err
+
+
+def test_hint_is_printed_in_red(checkout, capsys):
+    main(["up", "nosuchstack"], checkout=checkout)
+    assert "\033[31mRun ./aiwr init nosuchstack.\033[0m" in capsys.readouterr().err

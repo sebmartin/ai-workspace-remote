@@ -58,5 +58,5 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
     except AiwrError as e:
         print(f"\n\033[31m{e.message}\033[0m", file=sys.stderr)
         if e.hint:
-            print(e.hint, file=sys.stderr)
+            print(f"\033[31m{e.hint}\033[0m", file=sys.stderr)
         return 1

@@ -8,7 +8,7 @@ from aiwrlib.ui import AiwrError
 def test_valid_names(name): validate_name("stack", name)
 
 
-@pytest.mark.parametrize("name", ["", "Personal", "-x", "a_b", "a" * 21, "x y"])
+@pytest.mark.parametrize("name", ["", "Personal", "-x", "a_b", "a" * 21, "x y", "a\n", "a" * 20 + "\n"])
 def test_invalid_names(name):
     with pytest.raises(AiwrError): validate_name("stack", name)
 
