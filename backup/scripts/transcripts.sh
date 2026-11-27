@@ -64,7 +64,7 @@ guard() {
 
   if [ -n "${offenders}" ]; then
     log error guard_tripped "role=${role} the filter would send credential-bearing files; nothing was transferred"
-    printf '%s\n' "${offenders}" | sed 's/^/  offender=/'
+    printf '%s\n' "${offenders}" | sed "s/^/  role=${role} offender=/"
     return 1
   fi
 }
@@ -89,7 +89,7 @@ mirror_role() {
       return 1
     }
   grep -E '^(Number of regular files transferred|Total transferred)' \
-    "/tmp/transcripts.${role}.out" || true
+    "/tmp/transcripts.${role}.out" | sed "s/^/role=${role} /" || true
 
   info mirrored "role=${role} dest=${dest}"
 }
