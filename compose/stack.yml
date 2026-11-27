@@ -1,0 +1,42 @@
+# The services every stack has besides its roles. aiwr runs this file with
+# one compose file per role (stacks/<stack>/roles/*/compose.yml), as project
+# <stack>, so every name below is prefixed with the stack's.
+
+services:
+
+  # Built by aiwr before any role, because a role's Dockerfile builds FROM it.
+  # The profile keeps `up` from starting it: it is an image, not a service.
+  claude-base:
+    profiles: ["build-only"]
+    build: ./claude
+    image: ${STACK_NAME:?STACK_NAME is not set. Run ./aiwr init <stack>.}-claude-base
+
+  backup:
+    build: ./backup
+    image: ${STACK_NAME:?STACK_NAME is not set. Run ./aiwr init <stack>.}-backup
+    container_name: ${STACK_NAME}-backup
+    restart: unless-stopped
+    init: true
+    # Runs as the workspace owner, so nothing it writes into .git is
+    # root-owned and unwritable by Claude afterwards.
+    user: "${WORKSPACE_UID:-1000}:${WORKSPACE_GID:-1000}"
+    stop_grace_period: 60s
+    volumes:
+      - "${WORKSPACE_PATH:?WORKSPACE_PATH is not set. Run ./aiwr init <stack>.}:/workspace"
+      - "${BACKUP_MOUNT:?BACKUP_MOUNT is not set. Run ./aiwr init <stack>.}:/backup"
+      # Every role's .claude, read-only. Not a role's whole home, so
+      # .claude.json is not merely filtered out but absent from this container.
+      - "${AIWR_ROOT:?AIWR_ROOT is not set. Run ./aiwr init <stack>.}/homes:/claude-home:ro"
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      STACK_NAME: ${STACK_NAME}
+      WORKSPACE_UID: ${WORKSPACE_UID:-1000}
+      WORKSPACE_GID: ${WORKSPACE_GID:-1000}
+      TZ: ${TZ:-UTC}
+      BACKUP_COMMIT_CRON: ${BACKUP_COMMIT_CRON:-7 * * * *}
+    # A silent 3am failure otherwise goes unnoticed.
+    healthcheck:
+      test: ["CMD", "/opt/aiwr/healthcheck.sh"]
+      interval: 300s
+      start_period: 120s

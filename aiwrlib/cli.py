@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from .hostinit import init_host
+from .lifecycle import run_verb
 from .layout import Checkout, load_stack
 from .roles import add_role
 from .stackinit import init_stack
@@ -77,6 +78,8 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
         if args.verb == "add-role":
             add_role(co, stack, args.role, args.template)
             return 0
+        if args.verb in ("up", "down", "restart", "build", "logs", "ps"):
+            return run_verb(co, args.verb, args.stack, args.roles)
         return _stub(co, args)
     except AiwrError as e:
         print(f"\n\033[31m{e.message}\033[0m", file=sys.stderr)
