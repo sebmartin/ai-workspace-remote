@@ -194,6 +194,11 @@ def test_samba_container_serves_each_stack_as_its_uid(checkout, tmp_path):
             probe = (["id", "-u", f"aiwr-{s}"] if sys.platform == "darwin"
                      else ["stat", "-c", "%u", f"/shares/{s}/probe.txt"])
             assert dx(*probe).stdout.strip() == str(uid)
+            # Samba's own view of the file owner, which works on every host:
+            # force user applies to what the login writes.
+            acl = dx("smbcacls", f"//127.0.0.1/{s}", "probe.txt",
+                     "-U", f"aiwrtest%{pw}", "-m", "SMB3")
+            assert f"OWNER:Unix User\\aiwr-{s}\n" in acl.stdout, acl.stdout + acl.stderr
             assert (workspaces[s] / "probe.txt").is_file()
         shutil.rmtree(checkout / "stacks/b")
         assert samba_verb(co, "up") == 0
