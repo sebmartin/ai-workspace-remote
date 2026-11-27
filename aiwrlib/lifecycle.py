@@ -120,6 +120,9 @@ def plugins(checkout: Checkout, stack: str, role: str) -> int:
     except ValueError:
         raise AiwrError("claude plugin list did not return JSON.",
                         proc.stdout.strip()[:200]) from None
+    if not isinstance(found, list) or not all(isinstance(p, dict) for p in found):
+        raise AiwrError("claude plugin list returned JSON in an unexpected shape.",
+                        "Expected a list of objects; got: " + proc.stdout.strip()[:200])
     print(json.dumps([{k: p.get(k) for k in ("id", "version", "enabled")}
                       for p in found], indent=2))
     return 0

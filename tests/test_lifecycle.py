@@ -1,10 +1,11 @@
+import json
 import re
 
 import pytest
 
 from aiwrlib.compose import compose_env, stack_compose_argv
 from aiwrlib.layout import Checkout, load_stack
-from aiwrlib.lifecycle import backup_now, login, run_verb, shell, smb_info
+from aiwrlib.lifecycle import backup_now, login, plugins, run_verb, shell, smb_info
 from aiwrlib.samba import samba_argv
 from aiwrlib.ui import AiwrError
 from conftest import init_host_for_tests, make_stack
@@ -203,3 +204,32 @@ def test_smb_info_lists_each_share(checkout, tmp_path):
     out = smb_info(co)
     assert re.search(r"smb://\S+/a\b", out) and re.search(r"smb://\S+/b\b", out)
     assert "aiwrtest" in out and (checkout / "secrets/smb_password").read_text() in out
+
+
+def _fake_docker(tmp_path, monkeypatch, stdout, rc=0):
+    bindir = tmp_path / "fakebin"
+    bindir.mkdir()
+    out = tmp_path / "out.txt"
+    out.write_text(stdout)
+    exe = bindir / "docker"
+    exe.write_text(f"#!/bin/sh\ncat '{out}'\nexit {rc}\n")
+    exe.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+
+
+def test_plugins_prints_id_version_enabled(checkout, tmp_path, monkeypatch, capsys):
+    co, _ = _setup(checkout, tmp_path, "a")
+    _fake_docker(tmp_path, monkeypatch,
+                 '[{"id": "x@m", "version": "1", "enabled": true, "extra": 2}]')
+    capsys.readouterr()
+    assert plugins(co, "a", "chat") == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {"id": "x@m", "version": "1", "enabled": True}]
+
+
+@pytest.mark.parametrize("out", ['{"plugins": []}', '["x@m"]', "not json"])
+def test_plugins_reports_unexpected_output(checkout, tmp_path, monkeypatch, out):
+    co, _ = _setup(checkout, tmp_path, "a")
+    _fake_docker(tmp_path, monkeypatch, out)
+    with pytest.raises(AiwrError):
+        plugins(co, "a", "chat")
