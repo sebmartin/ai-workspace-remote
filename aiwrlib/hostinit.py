@@ -62,10 +62,12 @@ def init_host(checkout: Checkout, answers: Mapping[str, str]) -> None:
     values = {"SMB_USER": user, "SMB_BIND_IP": bind, "TZ": tz}
     for key, value in values.items():
         set_env_key(checkout.host_env, key, value)
-    # Not asked: set only when missing, so a value a user changed by hand stays.
+    # Not asked: --set wins, then the value already in host.env, then the default.
+    # Written only when it changes, so a re-run leaves the file untouched.
     for key, default in (("SMB_PORT", "445"), ("SMB_PROJECT", "aiwr-samba")):
-        if key not in current:
-            set_env_key(checkout.host_env, key, default)
+        value = answers[key] if key in answers else current.get(key, default)
+        if current.get(key) != value:
+            set_env_key(checkout.host_env, key, value)
 
     _ensure_password(checkout, user)
     ok(f"host settings in {checkout.host_env.name}, Samba login {user}")

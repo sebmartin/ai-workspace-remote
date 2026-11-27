@@ -28,3 +28,13 @@ def test_init_host_keeps_existing_password_and_is_idempotent(checkout):
 
 def test_init_host_rejects_bad_smb_user(checkout):
     assert main(["init", "--set", "SMB_USER=Bad User"], checkout=checkout) == 1
+
+
+def test_init_host_takes_port_and_project_from_answers(checkout):
+    assert main(["init", "--set", "SMB_USER=alice", "--set", "SMB_BIND_IP=127.0.0.1",
+                 "--set", "TZ=UTC", "--set", "SMB_PORT=1234", "--set", "SMB_PROJECT=x"],
+                checkout=checkout) == 0
+    env = read_env(checkout / "host.env")
+    assert env["SMB_PORT"] == "1234" and env["SMB_PROJECT"] == "x"
+    main(["init"], checkout=checkout)
+    assert read_env(checkout / "host.env")["SMB_PORT"] == "1234"
