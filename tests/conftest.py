@@ -1,3 +1,4 @@
+import os
 import secrets
 import shutil
 import socket
@@ -13,6 +14,7 @@ EXCLUDE = {".git", "stacks", "host.env", "secrets", ".aiwr", ".dev-work",
            "old-version", "__pycache__", ".pytest_cache"}
 
 from aiwrlib.cli import main  # noqa: E402
+from aiwrlib.layout import Checkout, Stack, load_stack  # noqa: E402
 
 
 @pytest.fixture
@@ -61,3 +63,17 @@ def docker():
         ok = False
     if not ok:
         pytest.skip("SKIP: Docker is not available")
+
+
+def make_stack(checkout: Path, name: str, base: Path, **overrides: str) -> Stack:
+    """Create a stack owned by the current user, with its root and backup under base/name."""
+    values = {"AIWR_ROOT": str(base / name / "root"),
+              "BACKUP_MOUNT": str(base / name / "backup"),
+              "WORKSPACE_UID": str(os.getuid()), "WORKSPACE_GID": str(os.getgid()),
+              "GIT_USER_NAME": "Test User", "GIT_USER_EMAIL": "test@example.com",
+              **overrides}
+    argv = ["init", name]
+    for key, value in values.items():
+        argv += ["--set", f"{key}={value}"]
+    assert main(argv, checkout=checkout) == 0
+    return load_stack(Checkout(checkout), name)

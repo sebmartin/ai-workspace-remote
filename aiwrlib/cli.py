@@ -5,6 +5,8 @@ from pathlib import Path
 
 from .hostinit import init_host
 from .layout import Checkout, load_stack
+from .roles import add_role
+from .stackinit import init_stack
 from .ui import AiwrError
 
 
@@ -63,10 +65,17 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
     try:
         # `init <stack>` creates the stack, so it is the one verb that may
         # name a stack that does not exist yet.
+        stack = None
         if args.verb != "init" and getattr(args, "stack", None):
-            load_stack(co, args.stack)
-        if args.verb == "init" and not args.stack:
-            init_host(co, _answers(args.set))
+            stack = load_stack(co, args.stack)
+        if args.verb == "init":
+            if args.stack:
+                init_stack(co, args.stack, _answers(args.set))
+            else:
+                init_host(co, _answers(args.set))
+            return 0
+        if args.verb == "add-role":
+            add_role(co, stack, args.role, args.template)
             return 0
         return _stub(co, args)
     except AiwrError as e:

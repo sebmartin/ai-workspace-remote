@@ -1,0 +1,48 @@
+# The __ROLE__ role: coding work in /src, with this role's GitHub token. Edit
+# this file in stacks/<stack>/roles/__ROLE__/, never from inside a role.
+
+services:
+  __ROLE__:
+    extends:
+      file: "${AIWR_CHECKOUT}/compose/claude-service.yml"
+      service: claude
+    # Built FROM the stack's base image, so this role's toolchains live in
+    # its own Dockerfile.
+    image: ${STACK_NAME}-__ROLE__
+    build:
+      context: "${AIWR_STACK_DIR}/roles/__ROLE__"
+      args:
+        BASE_IMAGE: "${STACK_NAME}-claude-base"
+    container_name: ${STACK_NAME}-__ROLE__
+
+    # The device name in claude.ai. Claude Code registers with os.hostname()
+    # and nothing else overrides it. Unset gives you the container ID.
+    # Changing it needs a recreate, not a restart.
+    hostname: ${STACK_NAME}-__ROLE__
+
+    working_dir: /src
+
+    # --spawn is not optional. Without it remote-control asks which spawn mode
+    # to use and blocks on stdin, and the service has a terminal with nobody
+    # attached, so it waits there forever with no error and no connection.
+    command: ["claude", "remote-control", "--spawn=same-dir", "--permission-mode", "auto"]
+
+    # CLAUDE_PLUGINS, this role's plugin list.
+    env_file: "${AIWR_STACK_DIR}/roles/__ROLE__/role.env"
+
+    volumes:
+      - "${AIWR_ROOT}/homes/__ROLE__:/config"
+      # CLAUDE.md and settings.json, applied as managed files on every start.
+      - "${AIWR_STACK_DIR}/roles/__ROLE__:/role:ro"
+      # Not backed up. Unpushed work here exists only on this machine.
+      - "${SRC_MOUNT:?SRC_MOUNT is not set. Run ./aiwr init <stack>.}:/src"
+
+    # A file rather than an environment entry, so it stays out of
+    # `docker inspect`. The entrypoint reads it into GH_TOKEN.
+    secrets:
+      - source: github_token___ROLE__
+        target: github_token
+
+secrets:
+  github_token___ROLE__:
+    file: "${AIWR_STACK_DIR}/secrets/github_token___ROLE__"

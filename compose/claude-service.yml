@@ -1,0 +1,42 @@
+# The Claude service every role extends. A role's compose.yml adds its
+# container name, hostname, working directory, command, home, role folder,
+# env_file and any secrets.
+#
+# Nothing here may set a variable a role sets through env_file, notably
+# CLAUDE_PLUGINS: `environment` beats `env_file`, so a value here would
+# silently replace every role's own.
+
+services:
+  claude:
+    # Built by aiwr before any role, because a role's Dockerfile builds FROM it.
+    # No build args: the uid is applied at startup, not baked in.
+    image: ${STACK_NAME}-claude-base
+    restart: unless-stopped
+
+    # tini as PID 1, so SIGTERM is not discarded and a stop does not wait out
+    # the grace period and SIGKILL mid-transcript.
+    init: true
+
+    # remote-control runs as an interactive program and expects a terminal.
+    # Nobody is attached to it, which is why the first-run questions are
+    # answered in the home before it starts, and why --spawn is in every
+    # role's command.
+    tty: true
+    stdin_open: true
+
+    environment:
+      # Moves settings.json, plugins/ and .claude.json into one directory we
+      # can mount as a directory. Everything Claude persists then survives.
+      # Not $HOME: mounting over the home would hide /home/claude/.local,
+      # where Claude and uv are installed.
+      CLAUDE_CONFIG_DIR: /config
+      WORKSPACE_UID: ${WORKSPACE_UID:-}
+      WORKSPACE_GID: ${WORKSPACE_GID:-}
+      TZ: ${TZ:-UTC}
+      # Who commits, for work in /src. `./aiwr init <stack>` takes these from
+      # the host.
+      GIT_USER_NAME: ${GIT_USER_NAME:-}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
+
+    volumes:
+      - "${WORKSPACE_PATH:?WORKSPACE_PATH is not set. Run ./aiwr init <stack>.}:/workspace"
