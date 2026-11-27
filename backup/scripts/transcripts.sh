@@ -8,6 +8,7 @@
 # only the latest copy matters.
 
 JOB=transcripts
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 . /opt/aiwr/lib.sh
 
 SRC="/claude-home"

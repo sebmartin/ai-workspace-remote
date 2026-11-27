@@ -3,6 +3,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .check import run_check
 from .hostinit import init_host
 from .lifecycle import backup_now, login, plugins, run_verb, shell, smb_info
 from .layout import Checkout, load_stack
@@ -91,6 +92,8 @@ def main(argv: list[str], checkout: Path | None = None) -> int:
         if args.verb == "smb":
             print(smb_info(co))
             return 0
+        if args.verb == "check":
+            return run_check(co)
         return _stub(co, args)
     except AiwrError as e:
         print(f"\n\033[31m{e.message}\033[0m", file=sys.stderr)

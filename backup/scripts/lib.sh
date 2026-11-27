@@ -50,6 +50,7 @@ warn_set() {
     # this one's opening marker on the same line.
     if [ -n "${body}" ]; then printf '%s\n' "${body}"; fi
     printf '<!-- job:%s -->\n## %s\n\n%s\n' "${JOB}" "${msg}" "${detail}"
+    # shellcheck disable=SC2016  # the backticks are literal Markdown
     if [ -n "${fix}" ]; then printf '\nFix: `%s`\n' "${fix}"; fi
     printf '\n<!-- /job:%s -->\n' "${JOB}"
   } > "${tmp}" && mv "${tmp}" "${WARNINGS}"
@@ -65,6 +66,7 @@ warn_clear() {
 }
 
 # `trap - ERR` first, so a failure inside the handler cannot re-enter it.
+# shellcheck disable=SC2154  # rc is assigned inside the single-quoted trap body
 trap 'rc=$?; trap - ERR; if [ $rc -ne 0 ]; then
   log error failed "rc=${rc}"
   warn_set "The ${JOB} job failed" \

@@ -13,6 +13,7 @@
 # get in the way.
 
 JOB=commit
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 . /opt/aiwr/lib.sh
 
 BRANCH=backup

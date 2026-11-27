@@ -4,7 +4,6 @@ old-version/
 # Local configuration and secrets
 .env
 .env.*
-!.env.example
 secrets/
 id_*
 !id_*.pub
