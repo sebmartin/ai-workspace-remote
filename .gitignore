@@ -15,3 +15,10 @@ data/
 
 *.log
 .DS_Store
+
+# Stacks, host settings and generated files are local to a deployment
+/stacks/
+/host.env
+/.aiwr/
+__pycache__/
+.pytest_cache/
