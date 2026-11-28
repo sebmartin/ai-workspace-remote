@@ -841,8 +841,6 @@ with your own paths.
 9. In claude.ai, `personal-chat` and `personal-code` appear. If one says Remote
    Control isn't enabled for the account, log that home out and in again.
 10. In a `personal-code` session, turn on dynamic workflows in `/config`.
-    dev-work needs them, and `disableWorkflows` and
-    `CLAUDE_CODE_DISABLE_WORKFLOWS` must not be set.
 11. On the Mac, connect to `smb://<host>/personal` with the new user.
 12. Run `./aiwr backup-now personal`. It reports a commit, one mirrored role
     per role, and no guard trip.
@@ -868,7 +866,12 @@ STACK_GID=1000                          # the stack's WORKSPACE_GID
 
 as_stack() { sudo setpriv --reuid="$STACK_UID" --regid="$STACK_GID" --clear-groups "$@"; }
 
-if [ -n "$(as_stack ls -A "$NEW_ROOT/homes/chat/projects" 2>/dev/null)" ]; then
+# A refused sudo or an unreadable home must not look like a chat with no
+# sessions, so the first check is that the home can be read at all.
+if ! as_stack test -d "$NEW_ROOT/homes/chat"; then
+  echo "cannot read $NEW_ROOT/homes/chat as uid $STACK_UID. Not copying." >&2
+elif as_stack test -d "$NEW_ROOT/homes/chat/projects" &&
+     [ -n "$(as_stack ls -A "$NEW_ROOT/homes/chat/projects")" ]; then
   echo "homes/chat/projects is not empty, so chat already has sessions. Not copying." >&2
 else
   as_stack rsync -a \
