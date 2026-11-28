@@ -119,3 +119,14 @@ def test_suggest_ids_skips_used_ids(checkout):
     (sd / "stack.env").write_text("WORKSPACE_UID=10000\nWORKSPACE_GID=10000\n")
     uid, gid = suggest_ids(Checkout(checkout))
     assert uid == gid and uid > 10000
+
+
+def test_init_refuses_workspace_containing_homes(checkout, tmp_path, capsys):
+    from aiwrlib.cli import main
+    argv = ["init", "x", "--set", f"AIWR_ROOT={tmp_path / 'x' / 'root'}",
+            "--set", f"WORKSPACE_PATH={tmp_path / 'x'}",
+            "--set", f"BACKUP_MOUNT={tmp_path / 'bk'}",
+            "--set", f"WORKSPACE_UID={os.getuid()}", "--set", f"WORKSPACE_GID={os.getgid()}"]
+    assert main(argv, checkout=checkout) == 1
+    assert "logins" in capsys.readouterr().err
+    assert not (checkout / "stacks" / "x").exists()

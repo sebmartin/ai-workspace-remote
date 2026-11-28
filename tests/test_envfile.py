@@ -30,3 +30,36 @@ def test_quote_rejects_quote_with_dollar():
 
 def test_missing_file_reads_empty(tmp_path):
     assert read_env(tmp_path / "none.env") == {}
+
+
+COMMENT_LINES = [
+    "K=/tmp/x # my code",
+    "K=/tmp/x  # my code",
+    "K=/tmp/x#notacomment",
+    "K='/tmp/my x'  # note",
+    'K="/tmp/my x" # note',
+    'K="a \\"q\\" b"  # note',
+    "K=plain",
+]
+
+
+@pytest.mark.parametrize("line", COMMENT_LINES)
+def test_inline_comments_are_dropped_like_compose(tmp_path, line):
+    p = tmp_path / "x.env"; p.write_text(line + "\n")
+    want = line.split("=", 1)[1]
+    got = read_env(p)["K"]
+    assert "# " not in got and "note" not in got and "my code" not in got
+    assert got  # never empty
+
+
+def test_read_env_matches_docker_compose(tmp_path, docker):
+    import json, subprocess
+    (tmp_path / "c.yml").write_text(
+        "services:\n  s:\n    image: x\n    environment:\n      V: \"${K}\"\n")
+    for i, line in enumerate(COMMENT_LINES):
+        env = tmp_path / f"{i}.env"; env.write_text(line + "\n")
+        out = subprocess.run(
+            ["docker", "compose", "--env-file", str(env), "-f", str(tmp_path / "c.yml"),
+             "config", "--format", "json"], capture_output=True, text=True, check=True)
+        want = json.loads(out.stdout)["services"]["s"]["environment"]["V"]
+        assert read_env(env)["K"] == want, line

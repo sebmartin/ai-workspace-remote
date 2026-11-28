@@ -6,7 +6,7 @@ import subprocess
 
 from .envfile import read_env
 from .compose import Runner, compose_env, run, stack_compose_argv, verb_args
-from .layout import Checkout, Stack, check_src_mount, list_stacks, load_stack
+from .layout import Checkout, Stack, check_mounts, list_stacks, load_stack
 from .samba import samba_verb
 from .ui import AiwrError
 
@@ -38,7 +38,7 @@ def _verb_one(checkout: Checkout, verb: str, stack: Stack, services: list[str],
     base = stack_compose_argv(checkout, stack)
     env = compose_env(checkout, stack)
     if verb in ("up", "build", "restart"):
-        check_src_mount(checkout, stack.src)
+        check_mounts(checkout, stack.root, stack.workspace, stack.src)
     if verb == "up" and (not services or any(s in stack.roles for s in services)):
         rc = build_base(checkout, stack, runner)
         if rc:
@@ -77,7 +77,7 @@ def _role_of(stack: Stack, role: str) -> str:
 def login(checkout: Checkout, stack: str, role: str, runner: Runner = run) -> int:
     st = load_stack(checkout, stack)
     _role_of(st, role)
-    check_src_mount(checkout, st.src)
+    check_mounts(checkout, st.root, st.workspace, st.src)
     base = stack_compose_argv(checkout, st)
     env = compose_env(checkout, st)
     rc = build_base(checkout, st, runner) or runner(base + ["build", role], env)

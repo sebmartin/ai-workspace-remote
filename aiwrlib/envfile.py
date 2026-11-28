@@ -23,12 +23,27 @@ def quote_env_value(value: str) -> str:
 
 
 def _unquote(raw: str) -> str:
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
-        inner = raw[1:-1]
-        if raw[0] == '"':
-            inner = re.sub(r'\\(["\\])', r"\1", inner)
-        return inner
-    return raw
+    """Parse a value the way Compose's env-file parser does.
+
+    A quoted value is the quoted span, and anything after the closing quote
+    (such as a trailing comment) is dropped. An unquoted value ends at the
+    first `#` that follows whitespace.
+    """
+    if raw[:1] == "'":
+        end = raw.find("'", 1)
+        if end != -1:
+            return raw[1:end]
+    elif raw[:1] == '"':
+        i = 1
+        while i < len(raw):
+            if raw[i] == "\\":
+                i += 2
+            elif raw[i] == '"':
+                return re.sub(r'\\(["\\])', r"\1", raw[1:i])
+            else:
+                i += 1
+    m = re.search(r"\s#", raw)
+    return (raw[:m.start()] if m else raw).strip()
 
 
 def read_env(path: Path) -> dict[str, str]:

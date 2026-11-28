@@ -139,3 +139,28 @@ def check_src_mount(checkout: Checkout, src: Path) -> None:
             "The code role mounts /src writable, so it could rewrite aiwr, "
             "other stacks and their secrets. Move the checkout outside "
             "SRC_MOUNT, or point SRC_MOUNT elsewhere.")
+
+
+def check_mounts(checkout: Checkout, root: Path, workspace: Path, src: Path) -> None:
+    """Refuse mounts that would expose the checkout or a role's login.
+
+    The workspace is committed by the backup and shared over SMB, and every
+    role can read it. SRC_MOUNT is writable in code. Neither may contain
+    the checkout (its secrets) or AIWR_ROOT/homes (the roles' logins).
+    """
+    check_src_mount(checkout, src)
+    homes = (Path(root) / "homes").resolve()
+    co = checkout.root.resolve()
+    for key, path in (("WORKSPACE_PATH", workspace), ("SRC_MOUNT", src)):
+        p = Path(path).resolve()
+        if key == "WORKSPACE_PATH" and co.is_relative_to(p):
+            raise AiwrError(
+                f"{key}={path} contains this checkout ({checkout.root}). "
+                "Every role can read the workspace, so it would reach the "
+                "checkout's secrets.",
+                "Move the checkout outside the workspace, or point WORKSPACE_PATH elsewhere.")
+        if homes.is_relative_to(p):
+            raise AiwrError(
+                f"{key}={path} contains {homes}, where the roles' logins live. "
+                "Backups and shares of it would include .credentials.json.",
+                f"Point {key} somewhere that does not contain AIWR_ROOT.")

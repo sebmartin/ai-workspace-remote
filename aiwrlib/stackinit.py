@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .envfile import read_env, set_env_key
-from .layout import Checkout, Stack, check_src_mount, list_stacks, load_stack, validate_name
+from .layout import Checkout, Stack, check_mounts, list_stacks, load_stack, validate_name
 from .owner import (check_can_act_as, check_owner, ensure_dir, exists, is_dir, list_dir,
                     owner_write, read_text, run_as)
 from .roles import add_role, ensure_role_runtime
@@ -169,7 +169,8 @@ def _collect(checkout: Checkout, current: Mapping[str, str],
 
 def _check(checkout: Checkout, values: Mapping[str, str]) -> None:
     """Every refusal, before anything is written."""
-    check_src_mount(checkout, Path(values["SRC_MOUNT"]))
+    check_mounts(checkout, Path(values["AIWR_ROOT"]), Path(values["WORKSPACE_PATH"]),
+                 Path(values["SRC_MOUNT"]))
     uid, gid = int(values["WORKSPACE_UID"]), int(values["WORKSPACE_GID"])
     for key in ("AIWR_ROOT", "WORKSPACE_PATH", "SRC_MOUNT"):
         path = Path(values[key])

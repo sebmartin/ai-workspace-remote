@@ -1,6 +1,6 @@
 import pytest
 
-from aiwrlib.layout import Checkout, Stack, check_src_mount, validate_name
+from aiwrlib.layout import Checkout, Stack, check_mounts, check_src_mount, validate_name
 from aiwrlib.ui import AiwrError
 
 
@@ -36,3 +36,23 @@ def test_roles_lists_dirs_with_compose_yml(tmp_path):
         (tmp_path / "roles" / r).mkdir(parents=True)
         (tmp_path / "roles" / r / f).write_text("")
     assert Stack("s", tmp_path, {}).roles == ["a", "b"]
+
+
+def test_workspace_or_src_containing_homes_is_refused(tmp_path):
+    co = Checkout(tmp_path / "co"); co.root.mkdir()
+    root = tmp_path / "ws" / "personal"
+    with pytest.raises(AiwrError, match="logins"):
+        check_mounts(co, root, tmp_path / "ws", tmp_path / "src")
+    with pytest.raises(AiwrError, match="logins"):
+        check_mounts(co, root, tmp_path / "w2", tmp_path / "ws")
+
+
+def test_workspace_containing_checkout_is_refused(tmp_path):
+    co = Checkout(tmp_path / "ws" / "co"); co.root.mkdir(parents=True)
+    with pytest.raises(AiwrError, match="contains this checkout"):
+        check_mounts(co, tmp_path / "root", tmp_path / "ws", tmp_path / "src")
+
+
+def test_sibling_mounts_are_allowed(tmp_path):
+    co = Checkout(tmp_path / "co"); co.root.mkdir()
+    check_mounts(co, tmp_path / "root", tmp_path / "root" / "workspace", tmp_path / "root" / "src")
