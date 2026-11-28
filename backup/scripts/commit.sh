@@ -13,6 +13,7 @@
 # get in the way.
 
 JOB=commit
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 . /opt/aiwr/lib.sh
 
 BRANCH=backup
@@ -22,7 +23,7 @@ BRANCH=backup
 #
 # A fixed name is safe here. It only has to be unique inside one container's
 # own tmpfs, and this is the only thing that writes it. If two runs ever did
-# overlap, say an hourly tick landing on a `make backup-now`, git takes an
+# overlap, say an hourly tick landing on a `./aiwr backup-now`, git takes an
 # index.lock of its own and the second run fails loudly rather than producing
 # a half-merged tree.
 export GIT_INDEX_FILE=/tmp/snapshot.index

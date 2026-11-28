@@ -4,7 +4,6 @@ old-version/
 # Local configuration and secrets
 .env
 .env.*
-!.env.example
 secrets/
 id_*
 !id_*.pub
@@ -15,3 +14,10 @@ data/
 
 *.log
 .DS_Store
+
+# Stacks, host settings and generated files are local to a deployment
+/stacks/
+/host.env
+/.aiwr/
+__pycache__/
+.pytest_cache/

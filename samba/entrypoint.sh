@@ -6,26 +6,38 @@ die() { log error "$1" "${2:-}"; exit 1; }
 
 PASSWORD_FILE=/run/secrets/smb_password
 [ -s "${PASSWORD_FILE}" ] || die missing_password \
-  "${PASSWORD_FILE} is empty or absent. Run: make smb-password"
+  "${PASSWORD_FILE} is empty or absent. Run: ./aiwr init"
 
-WORKSPACE_UID="${WORKSPACE_UID:-1000}"
-WORKSPACE_GID="${WORKSPACE_GID:-1000}"
+[ -n "${SMB_USER:-}" ] || die missing_user "SMB_USER is not set"
+[ -n "${AIWR_SHARES:-}" ] || die missing_shares "AIWR_SHARES is not set"
 
-SMB_USER=claude
-SMB_SHARE_NAME=workspace
-
-[ -d /workspace ] || die missing_workspace "/workspace is not mounted"
-
-# smb.conf names the user and group, so both names must exist regardless of
-# whether the base image already uses those ids. -o permits a duplicate id,
-# which is what happens when WORKSPACE_GID collides with, say, `users`.
-if ! getent group "${SMB_USER}" >/dev/null 2>&1; then
-  groupadd -o -g "${WORKSPACE_GID}" "${SMB_USER}"
-fi
+# The login's own uid does not matter: every share forces its own user, which
+# takes effect after authentication.
 if ! getent passwd "${SMB_USER}" >/dev/null 2>&1; then
-  useradd -o -u "${WORKSPACE_UID}" -g "${WORKSPACE_GID}" \
-          -M -d /workspace -s /usr/sbin/nologin "${SMB_USER}"
+  useradd -M -N -s /usr/sbin/nologin "${SMB_USER}"
 fi
+
+# AIWR_SHARES is "name:uid:gid ..." and smb.conf forces aiwr-<name> on each
+# share, so each of those users must exist. -o permits a duplicate id, which
+# is what happens when a gid collides with, say, `users`.
+share_names=""
+# Word splitting is the point: entries are space-separated.
+# shellcheck disable=SC2086
+for entry in ${AIWR_SHARES}; do
+  name="${entry%%:*}"
+  rest="${entry#*:}"
+  uid="${rest%%:*}"
+  gid="${rest#*:}"
+  [ -d "/shares/${name}" ] || die missing_share "/shares/${name} is not mounted"
+  if ! getent group "aiwr-${name}" >/dev/null 2>&1; then
+    groupadd -o -g "${gid}" "aiwr-${name}"
+  fi
+  if ! getent passwd "aiwr-${name}" >/dev/null 2>&1; then
+    useradd -o -u "${uid}" -g "${gid}" -M -d "/shares/${name}" \
+            -s /usr/sbin/nologin "aiwr-${name}"
+  fi
+  share_names="${share_names} ${name}"
+done
 
 # The passdb lives in tmpfs and is rebuilt from the environment on every
 # boot. Rotating the password is a redeploy, and no credential file survives.
@@ -43,11 +55,14 @@ if ! testparm -s /etc/samba/smb.conf >/dev/null 2>/tmp/testparm.err; then
 fi
 
 # vfs_fruit missing would only show up later as strange macOS behaviour.
-if ! testparm -s --parameter-name='vfs objects' \
-      --section-name="${SMB_SHARE_NAME}" /etc/samba/smb.conf 2>/dev/null \
-      | grep -q fruit; then
-  die missing_fruit "vfs_fruit is not loaded; is samba-vfs-modules installed?"
-fi
+# shellcheck disable=SC2086
+for name in ${share_names}; do
+  if ! testparm -s --parameter-name='vfs objects' \
+        --section-name="${name}" /etc/samba/smb.conf 2>/dev/null \
+        | grep -q fruit; then
+    die missing_fruit "vfs_fruit is not loaded for share ${name}; is samba-vfs-modules installed?"
+  fi
+done
 
-log info start "share=${SMB_SHARE_NAME} user=${SMB_USER} uid=${WORKSPACE_UID}"
+log info start "shares=${share_names# } user=${SMB_USER}"
 exec smbd --foreground --no-process-group --debug-stdout

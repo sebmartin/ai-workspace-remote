@@ -7,6 +7,7 @@
 # local references them.
 
 JOB=maintain
+# shellcheck source-path=SCRIPTDIR source=lib.sh
 . /opt/aiwr/lib.sh
 
 run() {
