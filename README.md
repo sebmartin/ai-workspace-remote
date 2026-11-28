@@ -151,7 +151,6 @@ There is no registry and no separate image-publishing step.
   timeout can rescue. For cifs, add `uid=` and `gid=` matching the stack's
   `WORKSPACE_UID` and `WORKSPACE_GID`, or the backup container will not be able
   to write.
-- `jq` on the host if you want `./aiwr plugins`.
 
 ## Quick start
 
@@ -201,7 +200,11 @@ rebuild, because the entrypoint is copied into the image rather than read from
 disk.
 
 `./aiwr down <stack>` leaves Samba and that stack's share running. The share
-goes when the stack's folder is removed and `./aiwr up` runs again.
+goes when the stack's folder is removed and `./aiwr up` runs again. Run
+`./aiwr down <stack>` before you delete a stack's folder. Once the folder is
+gone, aiwr cannot reach that project, so its roles and backup keep running under
+`restart: unless-stopped` and keep writing the workspace and backup target, and
+`./aiwr ps` and `./aiwr down` neither show nor stop them.
 
 ### Creating a stack
 
@@ -369,8 +372,12 @@ To use your own later, edit that file:
 
 ```bash
 $EDITOR secrets/smb_password
-./aiwr up
+docker restart aiwr-samba   # or the SMB_PROJECT value in host.env
 ```
+
+Restart the container rather than running `./aiwr up`. Compose does not
+recreate a container when only a file secret's content changes, so `up` leaves
+the old password working and refuses the new one.
 
 Editing in place keeps the mode at 0600, and so does a shell redirect onto the
 existing file. Creating the file from scratch would leave it 0644. Prefer an
@@ -379,7 +386,7 @@ history. A trailing newline is fine, because the entrypoint reads the file with
 a command substitution that strips it. A trailing space is not.
 
 `./aiwr init` never overwrites a password that already exists. Samba rebuilds its
-passdb from the file on every boot, which is why recreating the container
+passdb from the file on every boot, which is why restarting the container
 applies a change.
 
 ### Connecting
@@ -613,7 +620,7 @@ Check what is on disk with:
 
 ```bash
 ./aiwr shell personal chat
-ls ~/.claude/projects/-workspace/
+ls /config/projects/-workspace/
 ```
 
 Use `./aiwr shell`, never `docker attach`. Attaching to a `tty: true`

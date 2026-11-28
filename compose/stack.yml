@@ -24,8 +24,10 @@ services:
     volumes:
       - "${WORKSPACE_PATH:?WORKSPACE_PATH is not set. Run ./aiwr init <stack>.}:/workspace"
       - "${BACKUP_MOUNT:?BACKUP_MOUNT is not set. Run ./aiwr init <stack>.}:/backup"
-      # Every role's .claude, read-only. Not a role's whole home, so
-      # .claude.json is not merely filtered out but absent from this container.
+      # Every role's whole home, read-only. That includes .claude.json and
+      # .credentials.json, so they are present in this container. Only the
+      # rsync allowlist and the guard in transcripts.sh keep them out of the
+      # backup, so do not loosen either.
       - "${AIWR_ROOT:?AIWR_ROOT is not set. Run ./aiwr init <stack>.}/homes:/claude-home:ro"
     tmpfs:
       - /tmp:mode=1777

@@ -69,3 +69,16 @@ def test_import_snippet_refuses_when_home_is_unreadable(tmp_path):
     r = _run(_snippet(tmp_path, old, tmp_path / "missing"))
     assert "cannot read" in r.stderr
     assert not (tmp_path / "missing").exists()
+
+
+def test_readme_gives_correct_operational_advice():
+    t = (REPO / "README.md").read_text()
+    assert "docker restart aiwr-samba" in t
+    assert "`jq` on the host" not in t
+    assert "~/.claude/projects" not in t
+    assert "Run\n`./aiwr down <stack>` before you delete" in t
+
+
+def test_backup_mount_comment_does_not_claim_absence():
+    t = (REPO / "compose/stack.yml").read_text()
+    assert "absent from this container" not in t
