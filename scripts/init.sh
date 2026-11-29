@@ -204,7 +204,10 @@ sudo chmod 700 "${AIWR_ROOT}"
 # The roles are whatever templates/roles/ holds, so adding one needs no change
 # here.
 ROLES=()
-for dir in templates/roles/*/; do ROLES+=("$(basename "${dir}")"); done
+for dir in templates/roles/*/; do
+  # An empty directory leaves the glob unexpanded, so skip what is not there.
+  [ -d "${dir}" ] && ROLES+=("$(basename "${dir}")")
+done
 [ "${#ROLES[@]}" -gt 0 ] || die "templates/roles/ has no roles."
 
 # A new home is created empty and private. An existing one is never touched,
