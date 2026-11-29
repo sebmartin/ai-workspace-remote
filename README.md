@@ -149,6 +149,7 @@ There is no registry and no separate image-publishing step.
 - An `amd64` or `arm64` host. The backup image picks its supercronic build
   by architecture and has checksums for those two.
 - `jq` on the host if you want `make plugins`.
+- `uv` on the host if you want `make check` to run the tests.
 
 ## Quick start
 
@@ -262,7 +263,8 @@ needed the backup. If the file is gone, the jobs refuse to run and say so in
 
 ### Two things worth knowing
 
-**Change anything in `.env`, then run `make up`.** Every setting is either a
+**Change anything in `.env`, then run `make up`.** The exception is
+`STACK_NAME`: run `make down` first (see "The stack name"). Every setting is either a
 volume mount, a port, a hostname, a command or an environment variable, and all
 of those are fixed when a container is created. Nothing needs a rebuild.
 `make restart` does neither, which is why it is only for picking up a new
@@ -514,8 +516,9 @@ environment variable or config key overrides it. Leave the hostname unset and
 you get Docker's generated container ID, which is where a bare hex string
 comes from.
 
-Hostname is fixed when the container is created, so changing `STACK_NAME`
-needs a recreate (`make up`), not a restart.
+Run `make down` before changing `STACK_NAME`, then `make up`. The hostname is
+fixed when a container is created, and the new name starts a new Compose
+project, so `make up` alone leaves the old containers running.
 
 The registration also carries the working directory, which tells the two
 roles apart as well as the names do.
@@ -820,7 +823,7 @@ and so is `roles/`.
 
 | symptom | cause |
 |---|---|
-| A server shows as a hex ID in claude.ai | the container was restarted rather than recreated after `STACK_NAME` changed. Run `make up` |
+| Old containers still running after `STACK_NAME` changed | `make down` acts on the name in `.env`, so it no longer finds them. Put the old name back in `.env`, run `make down`, then set the new name and `make up` |
 | Role up, nothing in claude.ai | blocked on a prompt. `docker attach <stack>-<role>` to see it, answer, detach with Ctrl+P Ctrl+Q, not Ctrl+C |
 | Role still follows old instructions or permissions | `CLAUDE.md` and `settings.json` are copied into place at start. Run `make restart` |
 | Sessions do not come back after a restart | more than ~4h elapsed |

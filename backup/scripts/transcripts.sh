@@ -32,8 +32,7 @@ FILTER=(
 
 # Never copied, and there is no flag to turn any of them on:
 #   .credentials.json  OAuth refresh tokens
-#   .claude.json       holds oauthAccount and machineID (and lives outside
-#                      SRC anyway, so it is doubly out of scope)
+#   .claude.json       holds oauthAccount and machineID
 #   settings.json      can carry an env block with API keys
 # Everything else falls to the terminal exclude above.
 FORBIDDEN_BASENAMES='^(\.credentials\.json|\.claude\.json|settings\.json|settings\.local\.json|\.netrc|\.npmrc|id_rsa|id_ed25519|id_ecdsa)$|\.(pem|key|p12|pfx)$'
@@ -115,7 +114,7 @@ run() {
 
   if [ "${#failed[@]}" -gt 0 ]; then
     warn_set "The transcripts job failed for some roles" \
-      "Not mirrored: ${failed[*]}. Nothing was sent for those roles." \
+      "Not mirrored, or only partly: ${failed[*]}. See the log." \
       "docker compose logs backup"
     exit 1
   fi

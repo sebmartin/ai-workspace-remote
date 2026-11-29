@@ -144,8 +144,10 @@ services:
       - ${BACKUP_MOUNT:?BACKUP_MOUNT is not set. Run `make init`, which asks for it and prepares the storage.}:/backup
       # Every role's home is under homes/, and each one mirrors its
       # transcripts into claude-home/<role>/. Only the homes, not the whole
-      # root, so .claude.json is not merely excluded from the transcript
-      # filter but absent from this container.
+      # root. Each home still holds .claude.json and .credentials.json, so
+      # both are readable in this container. What keeps them off the backup
+      # target is transcripts.sh's allowlist and its dry-run guard, not
+      # this mount.
       - ${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/homes:/claude-home:ro
     tmpfs:
       - /tmp:mode=1777

@@ -47,3 +47,31 @@ def test_down_covers_the_samba_profile(mk):
     out = subprocess.run(["make", "-n", "down"], cwd=mk, check=True,
                          capture_output=True, text=True).stdout
     assert "--profile '*' down" in out
+
+
+def dry(d: Path, *args: str) -> str:
+    (d / ".env").write_text("")
+    return subprocess.run(["make", "-n", *args], cwd=d, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def test_role_defaults(mk):
+    assert "exec chat bash" in dry(mk, "shell")
+    assert "exec code bash" in dry(mk, "shell", "ROLE=code")
+    assert "run --rm code claude auth login" in dry(mk, "login")
+    assert "run --rm chat claude auth login" in dry(mk, "login", "ROLE=chat")
+
+
+def test_login_builds_first(mk):
+    out = dry(mk, "login")
+    assert out.index("build") < out.index("claude auth login")
+
+
+def test_restart_covers_both_roles(mk):
+    assert "restart chat code" in dry(mk, "restart")
+
+
+def test_rebuild_builds_code_separately_without_pull(mk):
+    out = dry(mk, "rebuild")
+    assert "grep -vx code" in out
+    assert "build --no-cache code" in out and "--pull --no-cache code" not in out
