@@ -55,8 +55,23 @@ if [ "$(id -u)" = "0" ]; then
     export GH_TOKEN
   fi
 
+  # Tells the re-exec below that everything above has run.
+  export AIWR_ROOT_SETUP_DONE=1
   exec setpriv --reuid="${want_uid}" --regid="${want_gid}" --init-groups -- "$0" "$@"
 fi
+
+# Started as some other user, most likely because a role Dockerfile ends on a
+# USER line. Then nothing above ran: the role's CLAUDE.md and settings.json
+# are not in /etc/claude-code, so Claude would run without the role's
+# permission rules, and there is no token or uid change either. Stop here
+# rather than start a role without its settings.
+if [ "${AIWR_ROOT_SETUP_DONE:-}" != 1 ]; then
+  echo "The entrypoint started as uid $(id -u), not root, so it could not apply"
+  echo "the role's CLAUDE.md and settings.json. A role Dockerfile must end as"
+  echo "USER root; the entrypoint drops to the claude user itself."
+  exit 1
+fi
+unset AIWR_ROOT_SETUP_DONE
 
 CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
