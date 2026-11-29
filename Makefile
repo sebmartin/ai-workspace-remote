@@ -59,10 +59,12 @@ backup-now: ## Run a snapshot and a transcript copy immediately
 	docker compose exec backup /opt/aiwr/commit.sh
 	docker compose exec backup /opt/aiwr/transcripts.sh
 
-check: ## Validate the compose file and the shell scripts
-	docker compose config -q && echo "compose: ok"
+check: ## Validate the compose file and the shell scripts, and run the tests
+	@if [ -f .env ]; then docker compose config -q && echo "compose: ok"; \
+	else echo "compose: no .env here, skipped (tests/test_compose_config.py checks the file)"; fi
 	@command -v shellcheck >/dev/null 2>&1 \
 	  && shellcheck -x scripts/init.sh claude/entrypoint.sh samba/entrypoint.sh \
 	       backup/entrypoint.sh backup/scripts/*.sh \
 	  && echo "shellcheck: ok" \
 	  || echo "shellcheck: not installed, skipped"
+	uv run --with pytest pytest -rs tests

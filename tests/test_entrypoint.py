@@ -267,3 +267,13 @@ def test_workspace_default_set_by_the_user_survives(start, dirs):
     cfg.write_text('{"default_workspace": "/elsewhere"}\n')
     start("c9", role, home, env={"AI_WORKSPACE_CONFIG_DIR": "/config/ai-workspace"})
     assert cfg.read_bytes() == b'{"default_workspace": "/elsewhere"}\n'
+
+
+def test_home_settings_that_is_not_an_object_is_left_alone(start, dirs):
+    role, home = dirs
+    settings = home / "settings.json"
+    settings.write_text("[]\n")
+    r = start("c12", role, home)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "could not read" in r.stdout
+    assert settings.read_bytes() == b"[]\n"
