@@ -40,15 +40,20 @@ FORBIDDEN_BASENAMES='^(\.credentials\.json|\.claude\.json|settings\.json|setting
 
 # A filter is one typo away from being wrong, so check what rsync actually
 # intends to send before sending any of it.
+#
+# guard and mirror_role are called under `if !` by run, so errexit and the ERR
+# trap are suspended inside them: every step that can fail ends in an explicit
+# `|| return 1`, or a failed rsync would be followed by "mirrored".
 guard() {
-  local listing offenders
+  local src="$1" guard_dest="$2" role="$3" listing offenders
+  mkdir -p "${guard_dest}" || return 1
   # Capture the status. `|| true` here would mean a failed dry run yields an
   # empty listing, finds no offenders, and lets the real transfer run
   # unchecked. This is the guard standing between a filter typo and
   # credentials on another disk.
   if ! listing="$(rsync -a --dry-run --out-format='%n' --prune-empty-dirs \
-                    "${FILTER[@]}" "${SRC}/" /tmp/guard-dest/ 2>/dev/null)"; then
-    log error guard_dry_run_failed "cannot tell what would be sent; refusing to transfer"
+                    "${FILTER[@]}" "${src}/" "${guard_dest}/" 2>/dev/null)"; then
+    log error guard_dry_run_failed "role=${role} cannot tell what would be sent; refusing to transfer"
     return 1
   fi
 
@@ -58,21 +63,15 @@ guard() {
     | grep -E "${FORBIDDEN_BASENAMES}" || true)"
 
   if [ -n "${offenders}" ]; then
-    log error guard_tripped "the filter would send credential-bearing files; nothing was transferred"
+    log error guard_tripped "role=${role} the filter would send credential-bearing files; nothing was transferred"
     printf '%s\n' "${offenders}" | sed 's/^/  offender=/'
     return 1
   fi
 }
 
-run() {
-  [ -d "${SRC}" ] || { log error missing_source "path=${SRC}"; return 1; }
-
-  mkdir -p /tmp/guard-dest
-  guard || return 1
-
-  require_dest
-  local dest="${DEST}/claude-home"
-  mkdir -p "${dest}"
+mirror_role() {
+  local role="$1" dest="${DEST}/claude-home/$1"
+  mkdir -p "${dest}" || return 1
 
   # No --delete. If Claude prunes an old session locally the copy is still
   # wanted, which is precisely the catastrophic-failure case this covers.
@@ -85,10 +84,41 @@ run() {
   # exit status and report a failed transfer as a success.
   rsync -a --prune-empty-dirs --stats \
     "${FILTER[@]}" \
-    "${SRC}/" "${dest}/" > /tmp/transcripts.out
-  grep -E '^(Number of regular files transferred|Total transferred)' /tmp/transcripts.out || true
+    "${SRC}/${role}/" "${dest}/" > "/tmp/transcripts.${role}.out" || {
+      log error rsync_failed "role=${role} dest=${dest}"
+      return 1
+    }
+  grep -E '^(Number of regular files transferred|Total transferred)' \
+    "/tmp/transcripts.${role}.out" || true
 
-  info mirrored "dest=${dest}"
+  info mirrored "role=${role} dest=${dest}"
+}
+
+# Each role has its own home, so each is guarded and mirrored on its own and
+# one role failing does not hide the others.
+#
+# A mirror at the top level of claude-home/ from before roles existed is left
+# where it is: it is history, and nothing here deletes it.
+run() {
+  [ -d "${SRC}" ] || { log error missing_source "path=${SRC}"; return 1; }
+  require_dest
+
+  local dir role failed=()
+  for dir in "${SRC}"/*/; do
+    [ -d "${dir}" ] || continue
+    role="$(basename "${dir}")"
+    if ! { guard "${SRC}/${role}" "/tmp/guard-dest/${role}" "${role}" \
+           && mirror_role "${role}"; }; then
+      failed+=("${role}")
+    fi
+  done
+
+  if [ "${#failed[@]}" -gt 0 ]; then
+    warn_set "The transcripts job failed for some roles" \
+      "Not mirrored: ${failed[*]}. Nothing was sent for those roles." \
+      "docker compose logs backup"
+    exit 1
+  fi
   warn_clear
 }
 
