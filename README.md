@@ -224,9 +224,10 @@ role.
 
 `STACK_NAME` names the Compose project, the containers (`<stack>-chat`,
 `<stack>-code`, `<stack>-samba`, `<stack>-backup`), the images and the servers
-in claude.ai. Lowercase letters, digits and dashes. Changing it needs
-`make down` and then `make up`, and the old containers and images stay under
-the old name until you remove them.
+in claude.ai. Lowercase letters, digits and dashes. Run `make down` before
+changing it, then `make up`. `make down` acts on the name in `.env`, so after
+an edit it no longer finds the old containers, which keep running on the same
+homes. The old images stay under the old name until you remove them.
 
 Names are fixed per checkout, so a second stack runs from a second checkout
 with its own `STACK_NAME`, `AIWR_ROOT` and `SMB_PORT`, which also makes it a
