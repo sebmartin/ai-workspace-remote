@@ -1,7 +1,9 @@
-# Nothing here reads .env. `make init` does, and it is the only thing that
-# needs to, which keeps make's include-and-quote rules out of the picture.
+# Only `make smb` reads values from .env, two keys taken with sed the way
+# scripts/init.sh's `get` does, never by including or sourcing the file. That
+# keeps make's include-and-quote rules out of the picture. `make check` only
+# tests whether .env exists.
 
-.PHONY: help init up down restart rebuild logs ps shell login \
+.PHONY: help init build up down restart rebuild logs ps shell login \
         plugins backup-now check smb
 
 help: ## Show this help
@@ -11,17 +13,25 @@ help: ## Show this help
 init: ## Set up, or re-check, everything .env describes
 	@./scripts/init.sh
 
-up: ## Build anything stale and start the stack. Run this after any .env change
-	docker compose up -d --build
+# Code's Dockerfile builds FROM chat's image, which has to exist locally before
+# code builds, so chat goes first.
+build: ## Build the images, the shared Claude base first
+	docker compose build chat
+	docker compose build
+
+up: build ## Build anything stale and start the stack. Run this after any .env change
+	docker compose up -d
 
 down: ## Stop the stack
 	docker compose down
 
-restart: ## Restart claude-remote, which picks up a new Claude or plugin version
-	docker compose restart claude-remote
+restart: ## Restart both roles, which picks up a new Claude or plugin version, or a role's CLAUDE.md and settings.json
+	docker compose restart chat code
 
+# --pull is never given to code, whose base image exists only locally.
 rebuild: ## Rebuild from scratch, refreshing base images and apt packages
-	docker compose build --pull --no-cache
+	docker compose build --pull --no-cache $$(docker compose config --services | grep -vx code)
+	docker compose build --no-cache code
 	docker compose up -d
 
 logs: ## Follow logs
@@ -30,30 +40,44 @@ logs: ## Follow logs
 ps: ## Show container status and health
 	docker compose ps
 
-shell: ## Shell into claude-remote
-	docker compose exec claude-remote bash
+shell: ROLE ?= chat
+shell: ## Shell into a role: make shell ROLE=code (default chat)
+	docker compose exec $(ROLE) bash
 
 # `run`, not `exec`: nothing is up yet, and the service cannot start without
-# credentials. Signing in is all this does. Claude's other first-run questions
-# are answered by `make init`, in the config file it writes.
-login: ## Sign in, once
-	docker compose run --rm claude-remote claude auth login
+# credentials. Signing in is all this does, once for each role. The entrypoint
+# answers Claude's other first-run questions on every start.
+login: ROLE ?= code
+login: build
+login: ## Sign a role in, once each: make login ROLE=chat (default code)
+	docker compose run --rm $(ROLE) claude auth login
 	@echo
 	@echo "  Signed in. Start the stack with:  make up"
 
 # There is no discovery: NetBIOS is off and nothing advertises over mDNS, so
-# the address has to come from somewhere. Here.
+# the address has to come from somewhere. Here. The port is shown only when it
+# is not the default 445.
 smb: ## Print the SMB address, user and password
-	@addr="$$(hostname -I 2>/dev/null | awk '{print $$1}')"; \
+	@get() { sed -n "s/^$$1=//p" .env 2>/dev/null | tail -1 | sed 's/[[:space:]]*$$//'; }; \
+	if ! get COMPOSE_PROFILES | tr ',' '\n' | grep -qx samba; then \
+	  echo "  Samba is off. Set COMPOSE_PROFILES=samba in .env, or run make init, then make up."; \
+	  exit 0; \
+	fi; \
+	port="$$(get SMB_PORT)"; \
+	if [ -n "$$port" ] && [ "$$port" != 445 ]; then port=":$$port"; else port=""; fi; \
+	addr="$$(hostname -I 2>/dev/null | awk '{print $$1}')"; \
 	[ -n "$$addr" ] || addr="$$(hostname)"; \
 	if [ -s secrets/smb_password ]; then pw="$$(cat secrets/smb_password)"; \
 	else pw="(not set, run make init)"; fi; \
-	printf '\n  smb://claude@%s/workspace\n\n' "$$addr"; \
+	printf '\n  smb://claude@%s%s/workspace\n\n' "$$addr" "$$port"; \
 	printf '  user      claude\n'; \
 	printf '  password  %s\n\n' "$$pw"
 
 plugins: ## Show which plugins and versions are actually live
-	docker compose exec claude-remote claude plugin list --json | jq '[.[] | {id, version, enabled}]'
+	@for role in chat code; do \
+	  echo "$$role"; \
+	  docker compose exec $$role claude plugin list --json | jq '[.[] | {id, version, enabled}]'; \
+	done
 
 backup-now: ## Run a snapshot and a transcript copy immediately
 	docker compose exec backup /opt/aiwr/commit.sh
