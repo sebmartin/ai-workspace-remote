@@ -21,7 +21,131 @@ if [ "$(id -u)" = "0" ]; then
     chown "${want_uid}:${want_gid}" /home/claude
     chown -R "${want_uid}:${want_gid}" /home/claude/.local /home/claude/.gitconfig 2>/dev/null
   fi
+
+  # The role's CLAUDE.md and settings.json become managed files, rebuilt from
+  # /role on every start. Owned by root, so nothing running as claude can edit
+  # them, and kept out of the home, where Claude writes its own CLAUDE.md and
+  # settings.json. A file removed from the role is removed here too.
+  install -d -m 0755 /etc/claude-code /etc/claude-code/managed-settings.d
+  if [ -f /role/CLAUDE.md ]; then
+    install -m 0644 -o root -g root /role/CLAUDE.md /etc/claude-code/CLAUDE.md \
+      || { echo "could not install /role/CLAUDE.md as a managed file"; exit 1; }
+  else
+    rm -f /etc/claude-code/CLAUDE.md
+  fi
+  # A role that started without its settings would run with permissions it
+  # was not meant to have, so a file that does not parse stops the start.
+  if [ -f /role/settings.json ]; then
+    if ! jq -e . /role/settings.json >/dev/null 2>&1; then
+      echo "/role/settings.json is not valid JSON, refusing to start without the role's managed settings"
+      exit 1
+    fi
+    install -m 0644 -o root -g root /role/settings.json \
+        /etc/claude-code/managed-settings.d/50-role.json \
+      || { echo "could not install /role/settings.json as a managed file"; exit 1; }
+  else
+    rm -f /etc/claude-code/managed-settings.d/50-role.json
+  fi
+
+  # Read here, as root, because a compose file secret keeps the host file's
+  # owner and mode, so the stack's uid may not be able to read it. setpriv
+  # passes the environment through to the re-exec below.
+  if [ -s /run/secrets/github_token ]; then
+    GH_TOKEN="$(tr -d '\r\n' < /run/secrets/github_token)"
+    export GH_TOKEN
+  fi
+
+  # Tells the re-exec below that everything above has run.
+  export AIWR_ROOT_SETUP_DONE=1
   exec setpriv --reuid="${want_uid}" --regid="${want_gid}" --init-groups -- "$0" "$@"
+fi
+
+# Started as some other user, most likely because a role Dockerfile ends on a
+# USER line. Then nothing above ran: the role's CLAUDE.md and settings.json
+# are not in /etc/claude-code, so Claude would run without the role's
+# permission rules, and there is no token or uid change either. Stop here
+# rather than start a role without its settings.
+if [ "${AIWR_ROOT_SETUP_DONE:-}" != 1 ]; then
+  echo "The entrypoint started as uid $(id -u), not root, so it could not apply"
+  echo "the role's CLAUDE.md and settings.json. A role Dockerfile must end as"
+  echo "USER root; the entrypoint drops to the claude user itself."
+  exit 1
+fi
+unset AIWR_ROOT_SETUP_DONE
+
+CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+# Moves the temp file $1 over $2 when they differ, keeping $2's mode, and drops
+# it when they are the same, so an unchanged file keeps its bytes and mtime.
+replace_if_changed() {
+  if cmp -s "$1" "$2"; then
+    rm -f "$1"
+    return 1
+  fi
+  chmod --reference="$2" "$1" 2>/dev/null
+  mv "$1" "$2"
+}
+
+# Gives the JSON object in file $1 the key $2 with the JSON value $3, only when
+# the key is absent. A value already there is never changed, even one we would
+# not have chosen, and the file changes only by gaining the key. A missing or
+# empty file starts as {}; one that is not a JSON object is left alone.
+seed_key() {
+  local file="$1" key="$2" value="$3" has tmp
+  [ -s "$file" ] || printf '{}\n' > "$file" || return 1
+  if ! has="$(jq --arg k "$key" 'has($k)' "$file" 2>/dev/null)"; then
+    echo "WARNING: could not read $file as a JSON object, leaving it alone"
+    return 1
+  fi
+  [ "$has" = false ] || return 1
+  tmp="$(mktemp "$file.XXXXXX")" || return 1
+  if jq --arg k "$key" --argjson v "$value" '.[$k] = $v' "$file" > "$tmp"; then
+    replace_if_changed "$tmp" "$file"
+  else
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+# Written before Claude first runs below, as init.sh used to, now that each
+# role has its own home.
+#
+# Auto memory starts off. This is the only key the start writes in the home's
+# settings.json, and it is not a managed setting because a managed value could
+# not be changed: turning it back on with /memory has to stick.
+seed_key "$CONFIG_DIR/settings.json" autoMemoryEnabled false \
+  && echo "settings: auto memory starts off in settings.json"
+
+# Onboarding, whether this folder is trusted, and whether to enable remote
+# control. Nobody is attached to the service's terminal, so any of these
+# questions would block it forever. Merged into the file on every start,
+# because Claude may have rewritten it, and keyed on the working directory,
+# which is /workspace or /src depending on the role.
+CFG="$CONFIG_DIR/.claude.json"
+[ -s "$CFG" ] || (umask 077 && printf '{}\n' > "$CFG")
+if tmp="$(mktemp "$CFG.XXXXXX")" && jq --arg d "$PWD" '.hasCompletedOnboarding = true
+       | .hasUsedRemoteControl = true
+       | .remoteDialogSeen = true
+       | .projects[$d].hasTrustDialogAccepted = true' "$CFG" > "$tmp" 2>/dev/null; then
+  replace_if_changed "$tmp" "$CFG" && echo "settings: answered the first-run questions for $PWD"
+else
+  rm -f "${tmp:-}"
+  echo "WARNING: could not read $CFG, leaving it alone. If the service sits"
+  echo "         there doing nothing, run \`make login ROLE=<role>\` once."
+fi
+# Claude may have created the file itself with a looser mode.
+chmod 600 "$CFG" 2>/dev/null
+
+# The ai-workspace plugin's default workspace, which it reads from
+# $AI_WORKSPACE_CONFIG_DIR/config.json. The service points that into the home
+# so it persists; the plugin's own set-default writes the same file, and a
+# value already there is kept.
+if [ -n "${AI_WORKSPACE_CONFIG_DIR:-}" ]; then
+  mkdir -p "$AI_WORKSPACE_CONFIG_DIR" \
+    && seed_key "$AI_WORKSPACE_CONFIG_DIR/config.json" default_workspace '"/workspace"' \
+    && echo "ai-workspace: default workspace set to /workspace"
+else
+  echo "ai-workspace: AI_WORKSPACE_CONFIG_DIR is not set, leaving its default workspace alone"
 fi
 
 # Claude updates itself in the background, but it installs into ~/.local,
@@ -32,9 +156,6 @@ fi
 # Not fatal: a failure here should not stop the workspace from coming up.
 claude update </dev/null || echo "WARNING: could not check for claude updates"
 
-# ~/.claude is not mounted, so a marketplace there would vanish on a recreate
-# while the registration pointing at it survived.
-CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 INSTALLED="$CONFIG_DIR/plugins/installed_plugins.json"
 
 # Written to git config rather than left in the environment, because
@@ -50,11 +171,9 @@ else
   echo "     and GIT_USER_EMAIL in .env, or run \`make init\` to take them from this host."
 fi
 
-# An empty file is valid and means no GitHub access.
-GH_TOKEN_FILE=/run/secrets/github_token
-if [ -s "$GH_TOKEN_FILE" ]; then
-  GH_TOKEN="$(tr -d '\r\n' < "$GH_TOKEN_FILE")"
-  export GH_TOKEN
+# Read from the secret as root above. An empty file is valid and means no
+# GitHub access.
+if [ -n "${GH_TOKEN:-}" ]; then
   # The export reaches this process and its children, but not one started by
   # `docker compose exec`, which gets the container's configured environment
   # instead. So log gh in as well, leaving the token in ~/.config/gh where any
@@ -63,7 +182,8 @@ if [ -s "$GH_TOKEN_FILE" ]; then
   #
   # Not fatal: this validates against the API, so it fails when GitHub is
   # unreachable, and the export still covers the session itself.
-  if printf '%s' "$GH_TOKEN" | gh auth login --with-token >/dev/null 2>&1; then
+  # gh refuses to store a login while GH_TOKEN is set, so hide it from gh.
+  if printf '%s' "$GH_TOKEN" | env -u GH_TOKEN gh auth login --with-token >/dev/null 2>&1; then
     echo "github: authenticated from the mounted secret"
   else
     echo "github: GH_TOKEN exported, but gh could not validate it. A session will"
@@ -73,6 +193,8 @@ else
   echo "github: no token, so gh and git push will not be authenticated"
 fi
 
+# ~/.claude is not mounted, so a marketplace there would vanish on a recreate
+# while the registration pointing at it survived.
 MARKET=aiwr
 MARKET_DIR="$CONFIG_DIR/aiwr-marketplace"
 

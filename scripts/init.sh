@@ -41,10 +41,20 @@ if [ ! -f "${ENV_FILE}" ]; then
   did "created .env from .env.example"
 fi
 
-# Ask for the two values that have no sensible default. Every other key in
-# .env ships with one, so nothing else is ever prompted for.
+# One definition of a valid stack name, used by the prompt and by the check on
+# a value already in .env, so the two cannot drift apart.
+valid_name() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*$ ]]; }
+
+# Ask for the values that have no sensible default. Every other key in .env
+# ships with one, so nothing else is ever prompted for.
+# KIND is "path" (an absolute path, the default) or "name" (see valid_name).
 ask() {
-  local key="$1" prompt="$2" suggest="${3:-}" value
+  local key="$1" prompt="$2" suggest="${3:-}" kind="${4:-path}" value msg
+  if [ "${kind}" = name ]; then
+    msg="  lowercase letters, digits and dashes, starting with a letter or digit"
+  else
+    msg="  must be an absolute path"
+  fi
   value="$(get "${key}")"
   [ -n "${value}" ] && { ok "${key}=${value}"; return 0; }
 
@@ -62,11 +72,15 @@ ask() {
     else
       read -r -p "${key}: " value || die "Cancelled."
     fi
-    case "${value}" in
-      /?*) value="$(trim_slashes "${value}")" ;;
-      *) printf '  must be an absolute path\n'; value="" ;;
-    esac
-    [ -z "${value}" ] && printf '  must be an absolute path\n'
+    if [ "${kind}" = name ]; then
+      valid_name "${value}" || value=""
+    else
+      case "${value}" in
+        /?*) value="$(trim_slashes "${value}")" ;;
+        *) value="" ;;
+      esac
+    fi
+    [ -z "${value}" ] && printf '%s\n' "${msg}"
   done
   set_key "${key}" "${value}"
   did "${key}=${value}"
@@ -74,8 +88,38 @@ ask() {
 
 echo "Checking .env"
 
+ask STACK_NAME \
+  "STACK_NAME names this stack: the Compose project, its containers and images, and its servers in claude.ai, which show as <name>-chat and <name>-code." \
+  ai-workspace name
+valid_name "$(get STACK_NAME)" \
+  || die "STACK_NAME is set to $(get STACK_NAME), which is not a usable name." \
+         "Use lowercase letters, digits and dashes, starting with a letter or digit."
+
+# Samba is optional, so the answer is stored even when it is empty. An empty
+# COMPOSE_PROFILES is a decision, which is why presence is what is checked.
+ask_samba() {
+  if grep -q '^COMPOSE_PROFILES=' "${ENV_FILE}"; then
+    ok "COMPOSE_PROFILES=$(get COMPOSE_PROFILES)"
+    return 0
+  fi
+  if [ ! -t 0 ]; then
+    die "COMPOSE_PROFILES is not set in .env." \
+        "Set COMPOSE_PROFILES=samba to share the workspace over SMB, or COMPOSE_PROFILES= for no share."
+  fi
+  local reply
+  printf '\n'
+  read -r -p "Share the workspace over SMB? [Y/n]: " reply || die "Cancelled."
+  case "${reply}" in
+    n|N|no|No|NO) set_key COMPOSE_PROFILES ""; did "COMPOSE_PROFILES=, no SMB share" ;;
+    *) set_key COMPOSE_PROFILES samba; did "COMPOSE_PROFILES=samba" ;;
+  esac
+}
+ask_samba
+SAMBA_ON=""
+case ",$(get COMPOSE_PROFILES)," in *,samba,*) SAMBA_ON=1 ;; esac
+
 ask AIWR_ROOT \
-  "AIWR_ROOT is the one directory this stack owns. It will hold the workspace and Claude's home." \
+  "AIWR_ROOT is the one directory this stack owns. It will hold the workspace and each role's home." \
   /srv/ai-workspace
 ask BACKUP_MOUNT \
   "BACKUP_MOUNT is where the backup goes: a directory on storage you have already mounted. A NAS share, a second disk, a USB enclosure. Mount it first, because an unmounted path is an empty directory and the backup would fill this machine's disk instead."
@@ -142,98 +186,44 @@ echo "Setting up ${AIWR_ROOT}"
 if [ -t 0 ] && [ -d "${AIWR_ROOT}" ] && [ -n "$(ls -A "${AIWR_ROOT}" 2>/dev/null)" ]; then
   if [ ! -d "${AIWR_ROOT}/workspace" ]; then
     printf '\n%s already exists and is not empty.\n' "${AIWR_ROOT}"
-    printf 'This will chown workspace/ and home/ under it to %s and set it 0700.\n' "${UID_NOW}"
+    printf 'This will chown workspace/ and homes/ under it to %s and set it 0700.\n' "${UID_NOW}"
     read -r -p "Continue? [y/N]: " reply || die "Cancelled."
     case "${reply}" in y|Y|yes) ;; *) die "Stopped. Set AIWR_ROOT to somewhere else." ;; esac
   fi
 fi
 
-sudo mkdir -p "${AIWR_ROOT}/workspace" "${AIWR_ROOT}/home"
+sudo mkdir -p "${AIWR_ROOT}/workspace" "${AIWR_ROOT}/homes"
 sudo chown "${UID_NOW}:${GID_NOW}" "${AIWR_ROOT}"
 # Not the whole root: src/ can sit here, and recursing into source
-# repositories would flatten any ownership set inside them.
-sudo chown -R "${UID_NOW}:${GID_NOW}" "${AIWR_ROOT}/workspace" "${AIWR_ROOT}/home"
+# repositories would flatten any ownership set inside them. Not into homes/
+# either, since a home that exists is left exactly as it is.
+sudo chown -R "${UID_NOW}:${GID_NOW}" "${AIWR_ROOT}/workspace"
+sudo chown "${UID_NOW}:${GID_NOW}" "${AIWR_ROOT}/homes"
 sudo chmod 700 "${AIWR_ROOT}"
-ok "workspace/ and home/, owned by ${UID_NOW}, root is 0700"
+
+# The roles are whatever templates/roles/ holds, so adding one needs no change
+# here.
+ROLES=()
+for dir in templates/roles/*/; do
+  # An empty directory leaves the glob unexpanded, so skip what is not there.
+  [ -d "${dir}" ] && ROLES+=("$(basename "${dir}")")
+done
+[ "${#ROLES[@]}" -gt 0 ] || die "templates/roles/ has no roles."
+
+# A new home is created empty and private. An existing one is never touched,
+# because it holds the role's login and history.
+for role in "${ROLES[@]}"; do
+  if [ -d "${AIWR_ROOT}/homes/${role}" ]; then
+    ok "homes/${role} exists, left as it is"
+  else
+    sudo install -d -m 0700 -o "${UID_NOW}" -g "${GID_NOW}" "${AIWR_ROOT}/homes/${role}"
+    did "created homes/${role}"
+  fi
+done
+ok "workspace/ and homes/, owned by ${UID_NOW}, root is 0700"
 
 [ -d "${AIWR_ROOT}/backup" ] \
   && note "${AIWR_ROOT}/backup is left over from the old layout and is no longer used. It may still be your only backup, so check the new one before deleting it."
-
-# Docker creates a directory here if the file is absent, and Claude then fails
-# in a way that does not mention it.
-# Claude asks three things on a first run: onboarding, whether /workspace is
-# trusted, and whether to enable remote control. The service runs with nobody
-# attached to its terminal, so any of them would block it forever. Answering
-# them here is what lets `make up` work unattended.
-#
-# Merged into an existing file, not only written to a new one. Seeding only on
-# creation silently does nothing on a root that has been used before, which is
-# exactly when the answers have been lost.
-CFG="${AIWR_ROOT}/home/.claude.json"
-if [ ! -s "${CFG}" ]; then
-  cat > "${CFG}" <<'JSON'
-{
-  "hasCompletedOnboarding": true,
-  "hasUsedRemoteControl": true,
-  "remoteDialogSeen": true,
-  "projects": {
-    "/workspace": {
-      "hasTrustDialogAccepted": true
-    }
-  }
-}
-JSON
-  chmod 600 "${CFG}"
-  did "created home/.claude.json with the first-run questions answered"
-elif command -v jq >/dev/null 2>&1; then
-  tmp="$(mktemp "${CFG}.XXXXXX")"
-  if jq '.hasCompletedOnboarding = true
-       | .hasUsedRemoteControl = true
-       | .remoteDialogSeen = true
-       | .projects["/workspace"].hasTrustDialogAccepted = true' "${CFG}" > "${tmp}" 2>/dev/null; then
-    if cmp -s "${tmp}" "${CFG}"; then
-      rm -f "${tmp}"
-    else
-      mv "${tmp}" "${CFG}"; chmod 600 "${CFG}"
-      did "answered the first-run questions in home/.claude.json"
-    fi
-  else
-    rm -f "${tmp}"; note "could not read ${CFG}, leaving it alone"
-  fi
-else
-  note "jq is not installed, so ${CFG} was left as it is." \
-       "If the service sits there doing nothing, run \`make login\` once."
-fi
-
-# The file tools are confined to the working directory, so /src is refused
-# without this. A setting rather than --add-dir, so it covers the sessions
-# remote-control spawns. Takes effect only once the folder is trusted, which
-# hasTrustDialogAccepted above does.
-SETTINGS="${AIWR_ROOT}/home/settings.json"
-if command -v jq >/dev/null 2>&1; then
-  [ -s "${SETTINGS}" ] || printf '{}\n' > "${SETTINGS}"
-  tmp="$(mktemp "${SETTINGS}.XXXXXX")"
-  # Auto memory starts off. //= only fills in a missing key, so turning it
-  # back on with /memory survives a later `make init`.
-  if jq '.permissions.additionalDirectories =
-           ((.permissions.additionalDirectories // []) + ["/src"] | unique)
-         | .autoMemoryEnabled //= false' \
-       "${SETTINGS}" > "${tmp}" 2>/dev/null; then
-    if cmp -s "${tmp}" "${SETTINGS}"; then
-      rm -f "${tmp}"
-      ok "/src is in permissions.additionalDirectories and autoMemoryEnabled is set"
-    else
-      mv "${tmp}" "${SETTINGS}"
-      did "set /src in permissions.additionalDirectories and a default for autoMemoryEnabled in home/settings.json"
-    fi
-  else
-    rm -f "${tmp}"; note "could not read ${SETTINGS}, leaving it alone, so auto memory stays on." \
-      "Claude will refuse to touch /src until it lists /src in permissions.additionalDirectories."
-  fi
-else
-  note "jq is not installed, so ${SETTINGS} was left as it is and auto memory stays on." \
-       "Claude will refuse to touch /src until it lists /src in permissions.additionalDirectories."
-fi
 
 if [ ! -d "${AIWR_ROOT}/workspace/.git" ]; then
   if [ -n "$(ls -A "${AIWR_ROOT}/workspace" 2>/dev/null)" ]; then
@@ -263,10 +253,26 @@ if ! git -C "${AIWR_ROOT}/workspace" rev-parse -q --verify HEAD >/dev/null 2>&1;
   did "made the first commit in workspace/"
 fi
 
+# Each role reads its folder here, read-only. It is copied once from the
+# template and then belongs to whoever edits it, so an existing one is kept.
+echo
+echo "Setting up roles/"
+mkdir -p roles
+for role in "${ROLES[@]}"; do
+  if [ -e "roles/${role}" ]; then
+    ok "roles/${role} exists, left as it is"
+  else
+    cp -R "templates/roles/${role}" "roles/${role}"
+    did "roles/${role} from templates/roles/${role}. Edit it here, never from inside a role."
+  fi
+done
+
 echo
 echo "Setting up secrets/"
 mkdir -p secrets && chmod 700 secrets
-if [ ! -s secrets/smb_password ]; then
+if [ -z "${SAMBA_ON}" ]; then
+  ok "Samba is off, so no SMB password is needed"
+elif [ ! -s secrets/smb_password ]; then
   smb_pw=""
   if [ -t 0 ]; then
     printf '\nThe SMB share needs a password. Leave it blank to have one generated.\n'
@@ -285,15 +291,17 @@ if [ ! -s secrets/smb_password ]; then
   fi
   unset smb_pw
 fi
-ok "SMB user 'claude', password in secrets/smb_password"
+if [ -n "${SAMBA_ON}" ]; then
+  ok "SMB user 'claude', password in secrets/smb_password"
+fi
 
 # Created either way: compose mounts it, so a missing file stops the stack.
 if [ ! -e secrets/github_token ]; then
   gh_tok=""
   if [ -t 0 ]; then
-    printf '\nA GitHub token lets the agent clone, push and open pull requests\n'
-    printf 'from /src. Leave it blank to skip, and add it later by writing\n'
-    printf 'secrets/github_token yourself.\n\n'
+    printf '\nA GitHub token is for the code role, which clones, pushes and opens\n'
+    printf 'pull requests from /src. The chat role never gets it. Leave it blank\n'
+    printf 'to skip, and add it later by writing secrets/github_token yourself.\n\n'
     # The permissions and a name are prefilled from the query string, so the
     # only thing left to pick is which repositories it covers.
     printf 'Generate one here, then pick the repositories it covers:\n'
@@ -410,5 +418,7 @@ note "/src is not backed up. Push your work, or it only exists on this machine."
 
 echo
 echo "Ready. Review .env if you want to change anything, then:"
-echo "  make login"
+echo "  make login ROLE=chat"
+echo "  make login ROLE=code"
 echo "  make up"
+echo "Each role signs in separately."

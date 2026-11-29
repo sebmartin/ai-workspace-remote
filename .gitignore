@@ -6,6 +6,8 @@ old-version/
 .env.*
 !.env.example
 secrets/
+# Each role's live folder, copied from templates/roles/ by make init. Anchored, so templates/roles/ stays tracked.
+/roles/
 id_*
 !id_*.pub
 known_hosts
