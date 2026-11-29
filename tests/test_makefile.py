@@ -40,3 +40,10 @@ def test_smb_leaves_out_port_445(mk):
 def test_smb_finds_samba_among_other_profiles(mk):
     out = smb(mk, "COMPOSE_PROFILES=other,samba\n")
     assert "Samba is off" not in out and re.search(r"smb://claude@[^\s:/]+/workspace", out)
+
+
+def test_down_covers_the_samba_profile(mk):
+    (mk / ".env").write_text("")
+    out = subprocess.run(["make", "-n", "down"], cwd=mk, check=True,
+                         capture_output=True, text=True).stdout
+    assert "--profile '*' down" in out

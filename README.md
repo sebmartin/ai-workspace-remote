@@ -276,8 +276,10 @@ an NFS mount would break the share.
 
 Samba is optional. `make init` asks, and writes `COMPOSE_PROFILES=samba` to
 `.env` for yes or an empty `COMPOSE_PROFILES=` for no. With it off, `make up`
-starts no Samba container and needs no `secrets/smb_password`. To change your
-mind, edit that line and run `make up`. `make smb` prints the address, user and
+starts no Samba container and needs no `secrets/smb_password`. To turn it on,
+edit that line and run `make up`. To turn it off, run `make down` first, then
+edit the line and run `make up`: Compose ignores a service whose profile is
+off, so editing the line alone leaves a running Samba container up. `make smb` prints the address, user and
 password, or says that Samba is off.
 
 `SMB_PORT` is the host port that publishes the share, 445 by default, and
@@ -446,10 +448,13 @@ only, and the entrypoint reads it into `GH_TOKEN` only when it is not empty. An 
 means this deployment has no GitHub access, which is a valid way to run:
 public clones still work, and only authenticated operations fail.
 
-There is no sign-in step. `gh` reads `GH_TOKEN` from the environment and
-stores nothing, so nothing has to persist and nothing survives in the home.
-The image points git's credential helper at `gh`, so `git push` uses the same
-token.
+The entrypoint exports the token as `GH_TOKEN` for the server's own sessions,
+and also runs `gh auth login --with-token`, which stores it in plain text in
+`~/.config/gh/hosts.yml` inside the `code` container. That path is outside the
+home, so it is not backed up. It is rebuilt from the secret on every start and
+gone after a recreate. The login is what lets a shell from `make shell` use
+`gh`, because `docker compose exec` does not get `GH_TOKEN`. The image points
+git's credential helper at `gh`, so `git push` uses the same token.
 
 Use a fine-grained token limited to the repositories you want.
 [This link](https://github.com/settings/personal-access-tokens/new?name=ai-workspace-remote&contents=write&pull_requests=write)
@@ -463,11 +468,9 @@ permissions as pushing a branch. If you want that guarantee, protect the
 branch and require a review. Instructions to an agent are a convention, not
 an enforcement.
 
-The token is in the container's environment, so `docker compose exec
-code env` reveals it. It stays out of `docker inspect`, which is
-what the file mount buys. The alternative, `gh auth login --with-token`,
-writes it to disk in `/config` instead, which is a different exposure rather
-than a smaller one.
+Anyone with a shell in the container can read the token, for example with
+`docker compose exec code gh auth token`. It stays out of `docker inspect`,
+which is what the file mount buys.
 
 ### Who commits
 
@@ -825,7 +828,7 @@ and so is `roles/`.
 | Share not visible in Finder | expected, connect with ⌘K, there is no discovery |
 | Backup container unhealthy | read `WARNINGS.md` in the workspace, which says which job failed and why |
 | A role restarting in a loop on first run | no credentials yet. Run `make login ROLE=<role>`, which does not need the stack up |
-| `make smb` says Samba is off | `COMPOSE_PROFILES` in `.env` does not include `samba`. Set it, then `make up` |
+| `make smb` says Samba is off | `COMPOSE_PROFILES` in `.env` does not include `samba`. Set it, then `make up`. To turn Samba off, run `make down` before editing the line, or the container keeps running |
 | `dest_missing` in the logs | `BACKUP_MOUNT` has no `.aiwr-backup` marker, so the storage is not mounted. Mount it, then `make init` |
 | `cannot lock ref 'refs/heads/backup'` | a stale `.lock` in `$BACKUP_MOUNT/workspace.git` after an interrupted push. Delete it |
 | `guard_tripped` in the logs | the transcript filter would have sent credential material, so nothing was transferred |

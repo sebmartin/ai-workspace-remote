@@ -22,8 +22,11 @@ build: ## Build the images, the shared Claude base first
 up: build ## Build anything stale and start the stack. Run this after any .env change
 	docker compose up -d
 
-down: ## Stop the stack
-	docker compose down
+# --profile '*' so a samba container started under an earlier COMPOSE_PROFILES
+# is removed too: Compose skips inactive profiles on down, which would leave the
+# share running after Samba was turned off.
+down: ## Stop the stack, including Samba whatever COMPOSE_PROFILES says
+	docker compose --profile '*' down
 
 restart: ## Restart both roles, which picks up a new Claude or plugin version, or a role's CLAUDE.md and settings.json
 	docker compose restart chat code
