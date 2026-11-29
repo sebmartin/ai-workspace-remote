@@ -263,8 +263,9 @@ needed the backup. If the file is gone, the jobs refuse to run and say so in
 
 ### Two things worth knowing
 
-**Change anything in `.env`, then run `make up`.** The exception is
-`STACK_NAME`: run `make down` first (see "The stack name"). Every setting is either a
+**Change anything in `.env`, then run `make up`.** Two changes need
+`make down` first: `STACK_NAME` (see "The stack name") and turning Samba off
+(see "Connecting over SMB"). Every setting is either a
 volume mount, a port, a hostname, a command or an environment variable, and all
 of those are fixed when a container is created. Nothing needs a rebuild.
 `make restart` does neither, which is why it is only for picking up a new
