@@ -29,6 +29,18 @@ true
 """
 
 
+# Prefix for a test command that needs the npm registry: prints OFFLINE and
+# exits 0 when it cannot be reached, so the test can skip instead of fail.
+ONLINE_OR_SKIP = (
+    "curl -fsS -o /dev/null https://registry.npmjs.org/ || { echo OFFLINE; exit 0; }; "
+)
+
+
+def skip_if_offline(r: subprocess.CompletedProcess) -> None:
+    if "OFFLINE" in r.stdout:
+        pytest.skip("SKIP: the npm registry is not reachable")
+
+
 @pytest.fixture(scope="module")
 def image():
     try:
@@ -58,7 +70,7 @@ def start(image, tmp_path):
     created = set()
 
     def run(name, role, home, workdir="/workspace", env={}, extra_mounts=[],
-            cmd=PROBE, user=None) -> subprocess.CompletedProcess:
+            cmd=PROBE, user=None, network=None) -> subprocess.CompletedProcess:
         full = prefix + name
         if full not in created:
             env = {"WORKSPACE_UID": str(os.getuid()), "WORKSPACE_GID": str(os.getgid()),
@@ -66,6 +78,8 @@ def start(image, tmp_path):
             argv = ["docker", "create", "--name", full]
             if user:
                 argv += ["--user", user]
+            if network:
+                argv += ["--network", network]
             for k, v in env.items():
                 argv += ["-e", f"{k}={v}"]
             argv += ["-v", f"{role}:/role:ro", "-v", f"{home}:/config",
@@ -277,3 +291,24 @@ def test_home_settings_that_is_not_an_object_is_left_alone(start, dirs):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "could not read" in r.stdout
     assert settings.read_bytes() == b"[]\n"
+
+
+def test_node_npm_npx_and_nvm_need_no_login_shell(start, dirs):
+    # sh -c is neither a login nor an interactive shell, like docker exec.
+    role, home = dirs
+    r = start("n1", role, home, cmd=
+        'node --version; npm --version >/dev/null && echo NPM;'
+        ' npx --version >/dev/null && echo NPX;'
+        ' bash -c \'. "$NVM_DIR/nvm.sh" && nvm --version\' >/dev/null && echo NVM')
+    lines = r.stdout.splitlines()
+    assert any(l.startswith("v24.") for l in lines), r.stdout + r.stderr
+    assert {"NPM", "NPX", "NVM"} <= set(lines)
+
+
+def test_npm_global_install_works_when_uid_differs(start, dirs):
+    role, home = dirs
+    home.chmod(0o777)
+    r = start("n2", role, home, env={"WORKSPACE_UID": "4242", "WORKSPACE_GID": "4242"},
+              cmd=ONLINE_OR_SKIP + 'npm install -g --no-fund --no-audit is-number && echo INSTALLED')
+    skip_if_offline(r)
+    assert "INSTALLED" in r.stdout, r.stdout + r.stderr

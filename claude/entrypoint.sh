@@ -17,9 +17,11 @@ if [ "$(id -u)" = "0" ]; then
     groupmod -o -g "${want_gid}" claude
     usermod  -o -u "${want_uid}" -g "${want_gid}" claude
     # Only what the image owns. The config directory is a bind mount the host
-    # already owns, and recursing into it would be slow and pointless.
+    # already owns, and recursing into it would be slow and pointless. The nvm
+    # tree is re-owned so `npm i -g` and the Codex update keep working; the
+    # build leaves no ~/.npm behind.
     chown "${want_uid}:${want_gid}" /home/claude
-    chown -R "${want_uid}:${want_gid}" /home/claude/.local /home/claude/.gitconfig 2>/dev/null
+    chown -R "${want_uid}:${want_gid}" /home/claude/.local /home/claude/.nvm /home/claude/.gitconfig 2>/dev/null
   fi
 
   # The role's CLAUDE.md and settings.json become managed files, rebuilt from

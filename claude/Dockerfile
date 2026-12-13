@@ -44,6 +44,24 @@ RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 # breaks background auto-update for a non-root user.
 RUN curl -fsSL https://claude.ai/install.sh | bash -s stable
 
+# Node comes from nvm, installed as claude so its tree and npm's global prefix
+# belong to the user that runs npm (unlike the root-owned prefix the comment
+# above warns about). ENV cannot name the v24.x.y folder ahead of time, hence
+# the fixed ~/.nvm/current symlink that PATH points at; node, npm and npx then
+# work in shells that never read .bashrc. Node moves forward on `make rebuild`;
+# a project's .nvmrc still works through nvm. pipefail so a failed download
+# fails the build instead of leaving the image without nvm.
+ENV NVM_DIR=/home/claude/.nvm
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash \
+ && . "$NVM_DIR/nvm.sh" \
+ && nvm install 24 \
+ && nvm alias default 24 \
+ && ln -sfn "$NVM_DIR/versions/node/$(nvm version default)" "$NVM_DIR/current" \
+ && nvm cache clear \
+ && rm -rf /home/claude/.npm
+ENV PATH=/home/claude/.local/bin:/home/claude/.nvm/current/bin:$PATH
+
 # Back to root so the entrypoint can align the uid before dropping to claude.
 USER root
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
