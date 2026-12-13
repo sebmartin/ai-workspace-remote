@@ -4,7 +4,7 @@
 # tests whether .env exists.
 
 .PHONY: help init build up down restart rebuild logs ps shell login \
-        plugins backup-now check smb
+        codex-login plugins backup-now check smb
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -13,10 +13,11 @@ help: ## Show this help
 init: ## Set up, or re-check, everything .env describes
 	@./scripts/init.sh
 
-# Code's Dockerfile builds FROM chat's image, which has to exist locally before
-# code builds, so chat goes first.
+# Code's Dockerfile builds FROM the base image, which has to exist locally
+# before code builds. The base service sits under a profile that is never
+# enabled, so a plain build skips it and it has to be named.
 build: ## Build the images, the shared Claude base first
-	docker compose build chat
+	docker compose --profile build-only build base
 	docker compose build
 
 up: build ## Build anything stale and start the stack. Run this after any .env change
@@ -28,11 +29,15 @@ up: build ## Build anything stale and start the stack. Run this after any .env c
 down: ## Stop the stack, including Samba whatever COMPOSE_PROFILES says
 	docker compose --profile '*' down
 
-restart: ## Restart both roles, which picks up a new Claude or plugin version, or a role's CLAUDE.md and settings.json
-	docker compose restart chat code
+restart: ROLE ?= code
+restart: ## Restart a role to update Claude Code, Codex and plugins and reapply its CLAUDE.md and settings.json: make restart ROLE=code (default code)
+	docker compose restart $(ROLE)
 
-# --pull is never given to code, whose base image exists only locally.
+# `config --services` skips base, whose profile is off, so base is built on its
+# own line first. --pull is never given to code, whose base image exists only
+# locally.
 rebuild: ## Rebuild from scratch, refreshing base images and apt packages
+	docker compose --profile build-only build --pull --no-cache base
 	docker compose build --pull --no-cache $$(docker compose config --services | grep -vx code)
 	docker compose build --no-cache code
 	docker compose up -d
@@ -43,8 +48,8 @@ logs: ## Follow logs
 ps: ## Show container status and health
 	docker compose ps
 
-shell: ROLE ?= chat
-shell: ## Shell into a role: make shell ROLE=code (default chat)
+shell: ROLE ?= code
+shell: ## Shell into a role: make shell ROLE=code (default code)
 	docker compose exec $(ROLE) bash
 
 # `run`, not `exec`: nothing is up yet, and the service cannot start without
@@ -52,10 +57,17 @@ shell: ## Shell into a role: make shell ROLE=code (default chat)
 # answers Claude's other first-run questions on every start.
 login: ROLE ?= code
 login: build
-login: ## Sign a role in, once each: make login ROLE=chat (default code)
+login: ## Sign a role in, once each: make login ROLE=code (default code)
 	docker compose run --rm $(ROLE) claude auth login
 	@echo
 	@echo "  Signed in. Start the stack with:  make up"
+
+# Codex keeps its own sign-in under CODEX_HOME. A device code, because there is
+# no browser in the container.
+codex-login: ROLE ?= code
+codex-login: build
+codex-login: ## Sign a role in to Codex, once: make codex-login ROLE=code (default code)
+	docker compose run --rm $(ROLE) codex login --device-auth
 
 # There is no discovery: NetBIOS is off and nothing advertises over mDNS, so
 # the address has to come from somewhere. Here. The port is shown only when it
@@ -76,11 +88,10 @@ smb: ## Print the SMB address, user and password
 	printf '  user      claude\n'; \
 	printf '  password  %s\n\n' "$$pw"
 
-plugins: ## Show which plugins and versions are actually live
-	@for role in chat code; do \
-	  echo "$$role"; \
-	  docker compose exec $$role claude plugin list --json | jq '[.[] | {id, version, enabled}]'; \
-	done
+plugins: ROLE ?= code
+plugins: ## Show which plugins and versions are actually live: make plugins ROLE=code (default code)
+	@echo "$(ROLE)"
+	@docker compose exec $(ROLE) claude plugin list --json | jq '[.[] | {id, version, enabled}]'
 
 backup-now: ## Run a snapshot and a transcript copy immediately
 	docker compose exec backup /opt/aiwr/commit.sh
