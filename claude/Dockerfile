@@ -62,6 +62,11 @@ RUN curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh |
  && rm -rf /home/claude/.npm
 ENV PATH=/home/claude/.local/bin:/home/claude/.nvm/current/bin:$PATH
 
+# Codex goes into nvm's user-owned prefix, so the entrypoint can update it on
+# every start without root. This copy is only the fallback for a start with
+# no network.
+RUN npm install -g --no-fund --no-audit @openai/codex && rm -rf /home/claude/.npm
+
 # Back to root so the entrypoint can align the uid before dropping to claude.
 USER root
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh

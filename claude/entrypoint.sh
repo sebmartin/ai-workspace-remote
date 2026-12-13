@@ -150,6 +150,11 @@ else
   echo "ai-workspace: AI_WORKSPACE_CONFIG_DIR is not set, leaving its default workspace alone"
 fi
 
+# Codex refuses a CODEX_HOME that does not exist, and a fresh home has none.
+if [ -n "${CODEX_HOME:-}" ]; then
+  mkdir -p "$CODEX_HOME" || echo "WARNING: could not create $CODEX_HOME"
+fi
+
 # Claude updates itself in the background, but it installs into ~/.local,
 # which is not mounted, so the download is thrown away whenever the container
 # is recreated and the version falls back to whatever the image was built
@@ -157,6 +162,13 @@ fi
 #
 # Not fatal: a failure here should not stop the workspace from coming up.
 claude update </dev/null || echo "WARNING: could not check for claude updates"
+
+# Codex is updated the same way. Like Claude it lives in the container's own
+# filesystem (~/.nvm), so a restart keeps the update and a recreate falls back
+# to the image's version until this runs. Not fatal.
+npm install -g --no-fund --no-audit --loglevel=error @openai/codex@latest </dev/null \
+  || echo "WARNING: could not update codex"
+echo "codex: $(codex --version 2>/dev/null || echo not installed)"
 
 INSTALLED="$CONFIG_DIR/plugins/installed_plugins.json"
 

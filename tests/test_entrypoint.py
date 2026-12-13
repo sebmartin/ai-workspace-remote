@@ -6,6 +6,7 @@ needs to see. CLAUDE_PLUGINS is empty, so no plugin is installed.
 """
 import json
 import os
+import re
 import secrets
 import subprocess
 from pathlib import Path
@@ -15,6 +16,9 @@ import pytest
 from conftest import REPO
 
 IMAGE = "aiwrtest-claude"
+
+# The first Codex release with `codex login --device-auth`.
+OLD_CODEX = "0.44.0"
 
 # Runs as the claude user, after the entrypoint has dropped root.
 PROBE = r"""
@@ -312,3 +316,38 @@ def test_npm_global_install_works_when_uid_differs(start, dirs):
               cmd=ONLINE_OR_SKIP + 'npm install -g --no-fund --no-audit is-number && echo INSTALLED')
     skip_if_offline(r)
     assert "INSTALLED" in r.stdout, r.stdout + r.stderr
+
+
+def test_codex_runs_with_its_home_in_config(start, dirs):
+    role, home = dirs
+    r = start("x1", role, home, env={"CODEX_HOME": "/config/codex"},
+              cmd='echo "home=$CODEX_HOME"; codex --version; codex login --help')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "home=/config/codex" in r.stdout and "codex-cli " in r.stdout
+    assert "--device-auth" in r.stdout
+    assert (home / "codex").is_dir() and (home / "codex").stat().st_uid == os.getuid()
+
+
+def test_codex_updates_on_a_restart(start, dirs):
+    # Not a recreate and not a rebuild: the same container, started again.
+    role, home = dirs
+    home.chmod(0o777)
+    cmd = ONLINE_OR_SKIP + (
+        f'[ -e /config/old ] || {{ npm install -g --no-fund --no-audit @openai/codex@{OLD_CODEX}'
+        ' >/dev/null 2>&1 && touch /config/old; }; '
+        'echo "have=$(codex --version)"; echo "latest=$(npm view @openai/codex version)"')
+    env = {"CODEX_HOME": "/config/codex", "WORKSPACE_UID": "4242", "WORKSPACE_GID": "4242"}
+    first = start("x2", role, home, env=env, cmd=cmd)
+    skip_if_offline(first)
+    assert f"have=codex-cli {OLD_CODEX}" in first.stdout, first.stdout + first.stderr
+    second = start("x2", role, home)
+    latest = re.search(r"^latest=(\S+)$", second.stdout, re.M).group(1)
+    assert f"have=codex-cli {latest}" in second.stdout, second.stdout + second.stderr
+    assert "WARNING: could not update codex" not in second.stdout
+
+
+def test_codex_update_failure_does_not_stop_the_start(start, dirs):
+    role, home = dirs
+    r = start("x3", role, home, network="none", cmd="codex --version && echo RAN")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "WARNING: could not update codex" in r.stdout and "RAN" in r.stdout
