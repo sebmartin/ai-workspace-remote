@@ -25,9 +25,9 @@ Move it to a machine that is always running and those problems go away:
   and non-atomic renames. That damage is silent, and you find it when you
   need the history. Local disk is also much faster.
 
-It is implemented as Claude Code in two roles, `chat` and `code`, an optional
-Samba server and a backup scheduler, sharing one workspace directory and
-deployed with Docker Compose. One stack is named by `STACK_NAME`.
+It is implemented as one Claude Code server, `code`, an optional Samba server
+and a backup scheduler, sharing one workspace directory and deployed with
+Docker Compose. One stack is named by `STACK_NAME`.
 
 ```mermaid
 flowchart TB
@@ -35,14 +35,12 @@ flowchart TB
     desktop["IDE on laptop"]
 
     subgraph host["Docker host"]
-        chat["chat"]
         code["code"]
         smb["samba<br>optional"]
         bk["backup"]
         ws[("/workspace<br>local disk, git repo")]
         src[("/src<br>source repos<br>not backed up")]
 
-        chat <--> ws
         code <--> ws
         code <--> src
         smb <--> ws
@@ -51,7 +49,6 @@ flowchart TB
 
     mnt[("BACKUP_MOUNT<br>workspace.git<br>claude-home/&lt;role&gt;")]
 
-    remote <--> chat
     remote <--> code
     smb <-- "SMB" --> desktop
     bk == "hourly push" ==> mnt
@@ -60,28 +57,32 @@ flowchart TB
 
 Solid arrows are writes, dotted are reads.
 
-Session transcripts live in each role's home rather than the workspace, so they
+Session transcripts live in the role's home rather than the workspace, so they
 are copied alongside the repo rather than into it, one directory per role.
 
-## The two roles
+## Roles
 
 A role is one `claude remote-control` server with its own home (Claude's
 config directory and login), instructions, settings, plugins, credentials and
-mounts. Both run in permission mode `auto`.
+mounts. There is one, `code`, a general-purpose server: coding in `/src`,
+thread work in `/workspace`, and plain conversation. It runs in permission
+mode `auto`.
 
-| | chat | code |
-|---|---|---|
-| working directory | `/workspace` | `/src` |
-| `/workspace` | mounted | mounted |
-| `/src` (`SRC_MOUNT`) | not mounted | mounted |
-| home at `/config` | `${AIWR_ROOT}/homes/chat` | `${AIWR_ROOT}/homes/code` |
-| role folder at `/role`, read-only | `roles/chat` | `roles/code` |
-| GitHub token | no | yes, from `secrets/github_token` |
-| `env_file` | `roles/chat/role.env` | `roles/code/role.env` |
+| | code |
+|---|---|
+| working directory | `/src` |
+| `/workspace` | mounted |
+| `/src` (`SRC_MOUNT`) | mounted |
+| home at `/config` | `${AIWR_ROOT}/homes/code` |
+| role folder at `/role`, read-only | `roles/code` |
+| GitHub token | yes, from `secrets/github_token` |
+| `env_file` | `roles/code/role.env` |
 
-`chat` is for conversation and for thread work in `/workspace`. `code` is for
-coding work from `/src`, where dev-work can create a worktree of a repository,
-and it is the only role that can push to GitHub.
+Dev-work can create a worktree of a repository from `/src`, and `code` is the
+only server that can push to GitHub.
+
+Roles stay a concept in the layout. A second server would be a new
+`templates/roles/<role>/` plus a compose service.
 
 ### Role folders
 
@@ -159,24 +160,23 @@ Clone this onto the Docker host and run it there.
 git clone https://github.com/sebmartin/ai-workspace-remote.git
 cd ai-workspace-remote
 make init               # asks for what it needs, then does the rest
-make login ROLE=chat    # one-time for each role, and before the stack starts
-make login ROLE=code
+make login              # one-time, and before the stack starts
 make up
+make codex-login        # optional: sign Codex in, once
 ```
 
-`make login ROLE=<role>` signs one role in, and each role has its own login.
-It has to run before `make up`, because a role cannot start without
-credentials. `ROLE` defaults to `code` for `make login` and to `chat` for
-`make shell`.
+`make login` signs the server in. It has to run before `make up`, because
+the server cannot start without credentials. `ROLE` defaults to `code` for
+every target that takes it. `make codex-login` is optional and needs the stack
+up; see "Codex and Node".
 
 Claude asks three other things on a first run: onboarding, whether the
 working directory is trusted, and whether to enable remote control. A role has
 nobody attached to its terminal, so any of them would block it forever. The
 entrypoint answers them in the role's home on every start.
 
-If a role ever starts and then does nothing, with no device appearing in
-claude.ai, a new question is the likely cause. `make login ROLE=<role>` will
-show it.
+If the server ever starts and then does nothing, with no device appearing in
+claude.ai, a new question is the likely cause. `make login` will show it.
 
 `make init` creates `.env` for you and asks for anything it cannot work out. It
 is idempotent, so run it again any time to re-check a setup.
@@ -205,7 +205,7 @@ runs it, so they always match the files on disk.
 ```
 $AIWR_ROOT/
   workspace/   the git repo, shared over SMB, where the agent works
-  homes/       one Claude home per role: homes/chat and homes/code
+  homes/       one Claude home per role: homes/code
   src/         source repositories, unless SRC_MOUNT points elsewhere
 ```
 
@@ -214,8 +214,8 @@ the workspace a home would be committed, shared over SMB and copied to the
 backup. Each home holds that role's Claude settings, plugins and
 `.claude.json`, mounted at `/config`.
 
-The role folders are in the checkout, not under that root: `roles/chat/` and
-`roles/code/`, copied from `templates/roles/`.
+The role folder is in the checkout, not under that root: `roles/code/`,
+copied from `templates/roles/`.
 
 The backup is not under `AIWR_ROOT`. It lives on `BACKUP_MOUNT`, which holds a
 bare `workspace.git` and a `claude-home` directory with one subdirectory per
@@ -223,8 +223,7 @@ role.
 
 ### The stack name
 
-`STACK_NAME` names the Compose project, the containers (`<stack>-chat`,
-`<stack>-code`, `<stack>-samba`, `<stack>-backup`), the images and the servers
+`STACK_NAME` names the Compose project, the containers (`<stack>-code`, `<stack>-samba`, `<stack>-backup`), the images and the servers
 in claude.ai. Lowercase letters, digits and dashes. Run `make down` before
 changing it, then `make up`. `make down` acts on the name in `.env`, so after
 an edit it no longer finds the old containers, which keep running on the same
@@ -268,9 +267,8 @@ needed the backup. If the file is gone, the jobs refuse to run and say so in
 (see "Connecting over SMB"). Every setting is either a
 volume mount, a port, a hostname, a command or an environment variable, and all
 of those are fixed when a container is created. Nothing needs a rebuild.
-`make restart` does neither, which is why it is only for picking up a new
-Claude version, new plugin commits on a ref or in `/src`, or a changed role
-`CLAUDE.md` or `settings.json`.
+A plain restart does neither; what it does pick up is in "What a restart
+updates".
 
 **The workspace filesystem needs `user.*` extended attributes.** ext4, xfs and
 btrfs are fine. Samba's `streams_xattr` needs them, so pointing `AIWR_ROOT` at
@@ -334,8 +332,8 @@ older than Windows 8, which is where SMB3 and encryption arrived.
 
 Plugins are per role. Each role's `roles/<role>/role.env` sets
 `CLAUDE_PLUGINS`, which Compose passes in through `env_file`. The value is
-space separated, and empty means none. The templates set the ai-workspace
-plugin for `chat`, and ai-workspace and dev-work for `code`.
+space separated, and empty means none. The template sets ai-workspace and
+dev-work.
 
 ```bash
 CLAUDE_PLUGINS=superpowers@anthropics/claude-plugins-official ai-workspace@sebmartin/ai-workspace-plugin#release/3 /src/my-plugin
@@ -430,7 +428,7 @@ SRC_MOUNT=/srv/src
 Either way it is a sibling of `workspace/` and not inside it. That is what
 keeps it out of the hourly snapshot and the SMB share, since both of those
 mount `$AIWR_ROOT/workspace` specifically rather than the root. It is also
-mounted only into `code`, so `chat` and the backup container cannot see it at
+mounted only into `code`, so the backup container cannot see it at
 all.
 
 The consequence is the thing to know: **`/src` is not backed up.** Nothing on
@@ -439,8 +437,8 @@ machine, and only until the disk does not. Push branches as you go.
 
 ### Working with GitHub
 
-Only `code` has the token. `chat` has no `github_token` secret mounted, so it
-cannot clone private repositories, push or open pull requests.
+Only `code` has the token, so it is the only server that can clone private
+repositories, push or open pull requests.
 
 `gh` is in the image, from GitHub's own apt repo rather than Debian's, which
 ships a version from early 2024. With a token the agent can clone, branch,
@@ -510,8 +508,7 @@ actually use the directory, so it wins and is never touched.
 
 ## The names in claude.ai
 
-Each role registers as its own server, named `<stack>-chat` and
-`<stack>-code`, from `STACK_NAME`. The name is the **container hostname**:
+The server registers under the name `<stack>-code`, from `STACK_NAME`. The name is the **container hostname**:
 Claude Code sends `os.hostname()` as `machine_name` when it registers, and no
 environment variable or config key overrides it. Leave the hostname unset and
 you get Docker's generated container ID, which is where a bare hex string
@@ -521,21 +518,18 @@ Run `make down` before changing `STACK_NAME`, then `make up`. The hostname is
 fixed when a container is created, and the new name starts a new Compose
 project, so `make up` alone leaves the old containers running.
 
-The registration also carries the working directory, which tells the two
-roles apart as well as the names do.
-
 Auto-generated *session* names inside a server get the hostname as a prefix
 too, which falls out of the same setting.
 
 ## Session survival across restarts
 
-`make restart` brings back the sessions the previous
+A restart brings back the sessions the previous
 server was serving, for roughly four hours after it stopped. Three things
 make that work, and all three are easy to break:
 
-- **The workspace is mounted at `/workspace` and that path is fixed.**
-  Transcripts are stored under a directory keyed on the working directory
-  with `/` replaced by `-`, so `/workspace` becomes `-workspace`. It is
+- **The working directory is fixed.** Transcripts are stored under a
+  directory keyed on the working directory with `/` replaced by `-`, so `/src`
+  becomes `-src`, and `/workspace` stays mounted at that path too. It is
   hardcoded rather than offered as a setting, because changing it would
   orphan every existing session.
 - **The role's home is persisted.** Transcripts, credentials and plugin
@@ -550,27 +544,28 @@ The entrypoint never passes `--no-create-session-in-dir`, which would forfeit
 the re-serve behaviour, and leaves `--name` unset by default for the same
 reason.
 
-The `code` role's sessions are under `-src` instead, since its directory is
-`/src`. Check what is on disk with:
+The server's sessions are under `-src`, since its directory is `/src`. Check
+what is on disk with:
 
 ```bash
-docker compose exec chat ls /config/projects/-workspace/
+docker compose exec code ls /config/projects/-src/
 ```
 
 ### Where Claude's state lives
 
 `CLAUDE_CONFIG_DIR=/config`, backed by one directory bind mount per role. That
 puts `settings.json`, `plugins/` and `.claude.json` together in
-`$AIWR_ROOT/homes/<role>`, so everything Claude records persists, and the two
-roles share nothing, logins included.
+`$AIWR_ROOT/homes/<role>`, so everything Claude records persists. Codex's
+state is in `/config/codex`, in the same home.
 
 The home itself is deliberately not mounted. Mounting it would hide
 `/home/claude/.local`, where Claude and `uv` are installed. Mounting the two
 config paths individually does not work either, because `.claude.json` is
 rewritten by rename and a single-file bind mount cannot be replaced, so
-anything written there is lost. A recreate still reverts Claude to the version
-in the image, since `~/.local` is not persisted. `make rebuild` moves that
-version forward.
+anything written there is lost. `~/.local` and `~/.nvm` are not persisted, so
+a recreate reverts Claude, Codex and Node to the versions in the image; the
+entrypoint updates Claude and Codex again on the next start. `make rebuild`
+moves the image's versions forward.
 
 ## Backup and restore
 
@@ -715,15 +710,70 @@ role's into `$AIWR_ROOT/homes/<role>`.
 
 Do this once before relying on it.
 
+## What a restart updates
+
+The server can be restarted from Portainer, with `docker restart`, or with
+`make restart`. All three stop the container and start it again, and the
+entrypoint does the same on every start:
+
+- `claude update` brings Claude Code to the current version.
+- Codex is updated through npm as the `claude` user. If that fails, for
+  instance when offline, the start goes on and the log says
+  `WARNING: could not update codex`.
+- The role's `CLAUDE.md` and `settings.json` are copied from `/role` into the
+  home, so an edit to `roles/code/` takes effect.
+- Plugins in `CLAUDE_PLUGINS` are installed or updated, by kind of entry:
+
+| Entry | What a restart does | What it is for |
+|---|---|---|
+| `name@owner/repo` or `name@marketplace` | installs a new version when the marketplace has one | a released plugin. The owner bumps the version when they merge. |
+| `name@owner/repo#branch` | reinstalls when the branch's commit moves, version or not | trying a plugin from a branch before it merges, or tracking a release branch |
+| `name@owner/repo#<40-character sha>` | nothing; it is pinned | holding a plugin at one commit |
+| `/src/dir` | reinstalls from the directory on every start | live editing |
+
+A repo without a `marketplace.json` can only use the `#branch` form.
+
+What a restart does not pick up:
+
+- **An edit to `role.env`.** Compose reads `env_file` only when it creates the
+  container, so this needs `make up`, which recreates without rebuilding.
+  Claude's login lives in the mounted home and survives a recreate.
+- **gh, uv, apt packages and Node.** These are part of the image and move
+  forward only on `make rebuild`.
+
+## Codex and Node
+
+Codex is installed in the image under nvm's Node and is updated on every
+start, as above. It signs in once, with a device code:
+
+```bash
+make codex-login
+```
+
+That prints a link and a code to open on another device. The login lives in
+`/config/codex` (`CODEX_HOME`), in the mounted home, so it survives a recreate.
+`auth.json` is never copied to the backup: the transcript filter refuses it.
+
+nvm and Node 24 are in the image, with `node`, `npm` and `npx` on `PATH`
+without sourcing `.bashrc`. A project's `.nvmrc` selects another version
+through nvm. There is no Playwright browser in the image: a project installs
+its own with `npx playwright install`. The apt `chromium` is there for the
+system libraries a browser needs.
+
+Codex and Node are in `~/.nvm`, which, like `~/.local`, is not persisted. A
+recreate returns them to the image's versions, and the next start updates
+Codex.
+
 ## Operations
 
 ```bash
 make ps          # container status, plus the backup container's health
 make logs        # follow
-make restart     # restart chat and code, which is the whole update ritual
-make plugins     # which plugins and versions are live, per role
-make login ROLE=code   # sign a role in, once each
-make shell ROLE=code   # a shell in a role, chat by default
+make restart     # restart code, which is the whole update ritual
+make plugins     # which plugins and versions are live
+make login       # sign Claude in, once
+make codex-login # sign Codex in, once, with a device code
+make shell       # a shell in code
 make smb         # the SMB address, user and password, when Samba is on
 make init        # set up, or re-check, everything .env describes
 make backup-now  # force a snapshot and a transcript copy
@@ -747,10 +797,13 @@ Use `docker compose exec`, never `docker attach`. Attaching to a `tty: true`
 container running the remote-control server drops you into its stdio, and a
 stray Ctrl+C stops the server and kills live sessions.
 
-Claude Code auto-updates in the background on the stable channel and the new
-version takes effect on next process start, so `make restart` is the update.
-Base images, apt packages and `uv` are not covered by that. Run `make rebuild`
-occasionally.
+What a restart updates, and what needs `make up` or `make rebuild`, is in
+"What a restart updates".
+
+A deployment from the two-server version should run `make down` before
+`make up`, so the old `chat` container stops. `roles/chat` and `homes/chat`
+may remain. They are harmless, and `homes/chat` is still mirrored by the
+transcript backup.
 
 ## Migrating an existing workspace
 
@@ -767,14 +820,13 @@ Do it between `make init` and `make up`.
 3. Run `git status && git log --oneline -5 && git fsck`. All clean before you
    go on. Then `git gc`. A repo that has lived on a network filesystem for
    months will usually repack down a long way.
-4. Move the old `~/.claude` and `~/.claude.json` into `$AIWR_ROOT/homes/chat`
-   so auth, sessions and plugin state carry over.
+4. Move the old `~/.claude` and `~/.claude.json` into `$AIWR_ROOT/homes/code`
+   so auth and plugin state carry over.
 5. `make init` again. It fixes ownership and modes over `workspace/`, and
    leaves the repo and the `.gitignore` alone now that they exist. It does not
-   write inside a home, so the files you copied into `homes/chat` must already
+   write inside a home, so the files you copied into `homes/code` must already
    belong to the uid in `.env`.
-6. `make login ROLE=code`, and `make login ROLE=chat` if you did not bring a
-   login over, then `make up`.
+6. `make login` if no login came over, then `make up`.
 7. Only then rename the old copy rather than deleting it, and leave it a week.
 
 ## Known limitations
@@ -832,7 +884,7 @@ and so is `roles/`.
 | Stop takes the full grace period | SIGTERM is not reaching claude, check `init: true` |
 | Share not visible in Finder | expected, connect with ⌘K, there is no discovery |
 | Backup container unhealthy | read `WARNINGS.md` in the workspace, which says which job failed and why |
-| A role restarting in a loop on first run | no credentials yet. Run `make login ROLE=<role>`, which does not need the stack up |
+| The server restarting in a loop on first run | no credentials yet. Run `make login`, which does not need the stack up |
 | `make smb` says Samba is off | `COMPOSE_PROFILES` in `.env` does not include `samba`. Set it, then `make up`. To turn Samba off, run `make down` before editing the line, or the container keeps running |
 | `dest_missing` in the logs | `BACKUP_MOUNT` has no `.aiwr-backup` marker, so the storage is not mounted. Mount it, then `make init` |
 | `cannot lock ref 'refs/heads/backup'` | a stale `.lock` in `$BACKUP_MOUNT/workspace.git` after an interrupted push. Delete it |
