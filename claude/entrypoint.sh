@@ -291,18 +291,23 @@ claude plugin marketplace update </dev/null \
   || echo "WARNING: could not refresh the marketplaces"
 
 # Dropped from the list, so uninstall it: a directory under /src may be gone.
+# Every uninstall here keeps the plugin's data directory (--keep-data). A plain
+# uninstall deletes plugins/data/<id>/, which nothing can bring back, and none
+# of these uninstalls is a request to delete what a plugin stored.
 for id in $(jq -r --arg m "@$MARKET" \
               '.plugins | keys[] | select(endswith($m))' "$INSTALLED" 2>/dev/null); do
   case " $want " in
     *" $id "*) ;;
     *) echo "plugin: $id is no longer listed, uninstalling"
-       claude plugin uninstall "$id" </dev/null >/dev/null 2>&1 || true ;;
+       claude plugin uninstall "$id" --keep-data </dev/null >/dev/null 2>&1 || true ;;
   esac
 done
 
 # A ref that moved without a version bump: `plugin update` reports "already at
 # the latest version", so compare commits and reinstall on a mismatch.
-# Unresolvable means keep what is installed.
+# Unresolvable means keep what is installed. A copy installed with no commit
+# recorded came from a directory entry under the same id, and install would
+# call it already installed and keep serving it, so that counts as a mismatch.
 for spec in $refs; do
   id="${spec%%=*}"; rest="${spec#*=}"; repo="${rest%%=*}"; ref="${rest#*=}"
   if printf '%s' "$ref" | grep -qE '^[0-9a-fA-F]{40}$'; then
@@ -313,12 +318,14 @@ for spec in $refs; do
   fi
   live="$(git ls-remote "https://github.com/${repo}" "${ref:-HEAD}" 2>/dev/null \
           | awk 'NR==1 {print $1}')"
-  have="$(jq -r --arg id "$id" '.plugins[$id][0].gitCommitSha // ""' "$INSTALLED" 2>/dev/null || true)"
+  have="$(jq -r --arg id "$id" \
+           'if .plugins | has($id) then .plugins[$id][0].gitCommitSha // "none" else "" end' \
+           "$INSTALLED" 2>/dev/null || true)"
   if [ -z "$live" ]; then
     echo "WARNING: could not resolve ${ref:-the default branch} of $repo, keeping the installed copy"
   elif [ -n "$have" ] && [ "$live" != "$have" ]; then
     echo "plugin: $id ${have:0:7} -> ${live:0:7}, reinstalling"
-    claude plugin uninstall "$id" </dev/null >/dev/null 2>&1 || true
+    claude plugin uninstall "$id" --keep-data </dev/null >/dev/null 2>&1 || true
   fi
 done
 
@@ -327,7 +334,7 @@ done
 # keeps serving the old copy.
 for id in $want; do
   case " $dirs " in
-    *" $id "*) claude plugin uninstall "$id" </dev/null >/dev/null 2>&1 || true ;;
+    *" $id "*) claude plugin uninstall "$id" --keep-data </dev/null >/dev/null 2>&1 || true ;;
   esac
   claude plugin install "$id" --scope user </dev/null \
     || { echo "WARNING: could not install $id"; continue; }

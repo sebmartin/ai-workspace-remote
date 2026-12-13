@@ -418,7 +418,12 @@ container keeps no record of what it installed and cannot tell it from one
 installed by hand. Changing an entry's form (marketplace to directory or
 `#ref`, or one marketplace to another) replaces the old copy on the next
 start, once the new one has installed. If the new one fails to install, the
-old copy stays.
+old copy stays. Switching a directory entry to `#ref` reinstalls it from the
+ref on the next start.
+
+Every uninstall the container does keeps the plugin's data directory, under
+`plugins/data/` in the role's home, so a plugin listed again finds its data.
+Delete that directory yourself if you want the data gone.
 
 Anything you install by hand inside a role with `claude plugin` persists
 in the role's home, except a user-scope plugin with the same name as a
