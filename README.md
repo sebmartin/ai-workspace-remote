@@ -167,8 +167,8 @@ make codex-login        # optional: sign Codex in, once
 
 `make login` signs the server in. It has to run before `make up`, because
 the server cannot start without credentials. `ROLE` defaults to `code` for
-every target that takes it. `make codex-login` is optional and needs the stack
-up; see "Codex and Node".
+every target that takes it. `make codex-login` is optional and works with the
+stack up or down, like `make login`; see "Codex and Node".
 
 Claude asks three other things on a first run: onboarding, whether the
 working directory is trusted, and whether to enable remote control. A role has
@@ -223,8 +223,8 @@ role.
 
 ### The stack name
 
-`STACK_NAME` names the Compose project, the containers (`<stack>-code`, `<stack>-samba`, `<stack>-backup`), the images and the servers
-in claude.ai. Lowercase letters, digits and dashes. Run `make down` before
+`STACK_NAME` names the Compose project, the containers (`<stack>-code`,
+`<stack>-samba`, `<stack>-backup`), the images and the servers in claude.ai. Lowercase letters, digits and dashes. Run `make down` before
 changing it, then `make up`. `make down` acts on the name in `.env`, so after
 an edit it no longer finds the old containers, which keep running on the same
 homes. The old images stay under the old name until you remove them.
@@ -508,7 +508,8 @@ actually use the directory, so it wins and is never touched.
 
 ## The names in claude.ai
 
-The server registers under the name `<stack>-code`, from `STACK_NAME`. The name is the **container hostname**:
+The server registers under the name `<stack>-code`, from `STACK_NAME`. The
+name is the **container hostname**:
 Claude Code sends `os.hostname()` as `machine_name` when it registers, and no
 environment variable or config key overrides it. Leave the hostname unset and
 you get Docker's generated container ID, which is where a bare hex string
@@ -720,8 +721,9 @@ entrypoint does the same on every start:
 - Codex is updated through npm as the `claude` user. If that fails, for
   instance when offline, the start goes on and the log says
   `WARNING: could not update codex`.
-- The role's `CLAUDE.md` and `settings.json` are copied from `/role` into the
-  home, so an edit to `roles/code/` takes effect.
+- The role's `CLAUDE.md` and `settings.json` are installed from `/role` as
+  managed files in `/etc/claude-code`, outside the home, so an edit to
+  `roles/code/` takes effect.
 - Plugins in `CLAUDE_PLUGINS` are installed or updated, by kind of entry:
 
 | Entry | What a restart does | What it is for |
@@ -769,7 +771,7 @@ Codex.
 ```bash
 make ps          # container status, plus the backup container's health
 make logs        # follow
-make restart     # restart code, which is the whole update ritual
+make restart     # restart code: updates Claude Code, Codex and plugins (see "What a restart updates")
 make plugins     # which plugins and versions are live
 make login       # sign Claude in, once
 make codex-login # sign Codex in, once, with a device code
