@@ -18,7 +18,12 @@ if [ "$(id -u)" = 0 ]; then
       echo "$name: not installed" >&2
       return 127
     fi
-    runuser -u claude -- "$bin" "$@"
+    # runuser -u keeps the caller's environment and directory. After `su -`
+    # these are /root, which the claude user cannot use.
+    (
+      runuser -u claude -- test -x "$PWD" || cd /home/claude || exit 1
+      exec runuser -u claude -- env HOME=/home/claude USER=claude LOGNAME=claude "$bin" "$@"
+    )
   }
 
   claude() { _run_as_claude claude /home/claude/.local/bin/claude "$@"; }

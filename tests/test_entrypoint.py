@@ -308,3 +308,10 @@ chmod +x /usr/local/bin/codex; codex "a b" c; echo rc=$?"""
              env={"HOME": "/root"})
     assert "no-path" in r.stdout
     assert r.returncode == 0 and "not installed" not in r.stderr
+
+    # runuser -u keeps HOME and cwd; from a `su -` shell in /root the claude
+    # user must still get its own HOME and a directory it can enter.
+    stub = r"""printf '#!/bin/sh\necho "home=$HOME pwd=$(pwd)"\n' > /usr/local/bin/codex
+chmod +x /usr/local/bin/codex; cd /root; codex"""
+    r = bash("-ic", stub, env={"HOME": "/root"})
+    assert "home=/home/claude pwd=/home/claude" in r.stdout
