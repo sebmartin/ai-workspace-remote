@@ -97,7 +97,7 @@ check: ## Validate the compose file and the shell scripts, and run the tests
 	else echo "compose: no .env here, skipped (tests/test_compose_config.py checks the file)"; fi
 	@command -v shellcheck >/dev/null 2>&1 \
 	  && shellcheck -x scripts/init.sh claude/entrypoint.sh samba/entrypoint.sh \
-	       backup/entrypoint.sh backup/scripts/*.sh \
+	       backup/entrypoint.sh backup/scripts/*.sh claude/root-shell.bashrc \
 	  && echo "shellcheck: ok" \
 	  || echo "shellcheck: not installed, skipped"
 	uv run --with pytest pytest -rs tests

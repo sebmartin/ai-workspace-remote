@@ -277,3 +277,34 @@ def test_home_settings_that_is_not_an_object_is_left_alone(start, dirs):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "could not read" in r.stdout
     assert settings.read_bytes() == b"[]\n"
+
+
+def test_root_shell_runs_claude_and_codex_as_claude(image):
+    def bash(flag, script, user=None, env=None):
+        cmd = ["docker", "run", "--rm"]
+        if user:
+            cmd += ["--user", user]
+        for k, v in (env or {}).items():
+            cmd += ["-e", f"{k}={v}"]
+        cmd += ["--entrypoint", "bash", image, flag, script]
+        return subprocess.run(cmd, capture_output=True, text=True)
+
+    r = bash("-ic", "type -t claude")
+    assert r.stdout.splitlines() == ["function"]  # banner is on stderr only
+    assert bash("-ic", "type -t claude", user="claude").stdout.strip() == "file"
+    assert bash("-c", "type -t claude").stdout.strip() == "file"
+
+    r = bash("-ic", "codex; echo rc=$?")
+    assert "rc=127" in r.stdout and "codex: not installed" in r.stderr
+
+    stub = r"""printf '#!/bin/sh\nprintf "[%%s]" "$@"; id -un; exit 3\n' > /usr/local/bin/codex
+chmod +x /usr/local/bin/codex; codex "a b" c; echo rc=$?"""
+    r = bash("-ic", stub)
+    assert "[a b][c]claude" in r.stdout and "rc=3" in r.stdout
+
+    # HOME=/root is what `su -` sets; the image's own HOME would put
+    # ~/.local/bin on PATH through .profile and hide the fallback.
+    r = bash("-lic", "type -P claude || echo no-path; claude --version",
+             env={"HOME": "/root"})
+    assert "no-path" in r.stdout
+    assert r.returncode == 0 and "not installed" not in r.stderr

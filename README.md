@@ -542,8 +542,8 @@ too, which falls out of the same setting.
 ## Session survival across restarts
 
 `make restart` brings back the sessions the previous
-server was serving, for roughly four hours after it stopped. Three things
-make that work, and all three are easy to break:
+server was serving, for roughly four hours after it stopped. Four things
+make that work, and all four are easy to break:
 
 - **The workspace is mounted at `/workspace` and that path is fixed.**
   Transcripts are stored under a directory keyed on the working directory
@@ -557,6 +557,21 @@ make that work, and all three are easy to break:
 - **`init: true` plus `exec`.** Without tini, `claude` is PID 1 and discards
   SIGTERM, so every stop waits out the grace period and then SIGKILLs
   mid-transcript.
+- **`/config/.claude.json` stays readable by the `claude` user.** A `claude`
+  run as root can leave it root-owned. The next session then writes a fresh
+  config without the machine id, and the next restart registers a new
+  environment and loses every session. The image runs `make shell` and
+  `make plugins` as `claude`, and routes `claude` and `codex` to `claude` in
+  root bash shells. To check:
+
+  ```
+  find /config -user root    # must print nothing
+  jq -r .remoteControlMachineId /config/.claude.json
+  jq -r .machineId /config/projects/-src/bridge-pointer.json   # must match
+  ```
+
+  The pointer sits under the project folder of the server's working
+  directory: `-src` for code, `-workspace` for chat.
 
 The entrypoint never passes `--no-create-session-in-dir`, which would forfeit
 the re-serve behaviour, and leaves `--name` unset by default for the same
@@ -742,6 +757,12 @@ make backup-now  # force a snapshot and a transcript copy
 make rebuild     # refresh base images and apt packages
 make check       # validate the compose file and the shell scripts, and run the tests
 ```
+
+`make shell` opens a shell as the `claude` user. For root, use
+`docker compose exec <role> bash`. In a root bash shell, `claude` and `codex`
+still run as `claude`, and a banner says so. `command claude` runs Claude as
+root deliberately. The full path, `env claude` and scripts started from the
+shell also bypass the functions, as does a `/bin/sh` console.
 
 `make up` builds anything stale and starts the stack, so it is also how you
 apply a change to a Dockerfile, a `role.env` or an entrypoint. `make restart`
