@@ -83,3 +83,22 @@ def test_pre_roles_mirror_is_left_alone(image, dirs):
     r = transcripts(homes, dest, ws)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (old.read_bytes(), old.stat().st_mtime_ns) == before
+
+
+def test_codex_login_is_never_copied(image, dirs):
+    homes, dest, ws = dirs
+    put(homes / "code/codex/auth.json")
+    put(homes / "code/history.jsonl")
+    r = transcripts(homes, dest, ws)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (dest / "claude-home/code/history.jsonl").is_file()
+    assert not list(dest.rglob("auth.json"))
+
+
+def test_auth_json_under_an_included_path_trips_the_guard(image, dirs):
+    homes, dest, ws = dirs
+    put(homes / "code/projects/p/auth.json")
+    r = transcripts(homes, dest, ws)
+    assert r.returncode != 0
+    assert "guard_tripped" in r.stdout and "offender=auth.json" in r.stdout
+    assert not list(dest.rglob("auth.json"))

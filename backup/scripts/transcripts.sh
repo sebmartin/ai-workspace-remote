@@ -34,8 +34,9 @@ FILTER=(
 #   .credentials.json  OAuth refresh tokens
 #   .claude.json       holds oauthAccount and machineID
 #   settings.json      can carry an env block with API keys
+#   auth.json          Codex's login, in codex/
 # Everything else falls to the terminal exclude above.
-FORBIDDEN_BASENAMES='^(\.credentials\.json|\.claude\.json|settings\.json|settings\.local\.json|\.netrc|\.npmrc|id_rsa|id_ed25519|id_ecdsa)$|\.(pem|key|p12|pfx)$'
+FORBIDDEN_BASENAMES='^(\.credentials\.json|\.claude\.json|settings\.json|auth\.json|settings\.local\.json|\.netrc|\.npmrc|id_rsa|id_ed25519|id_ecdsa)$|\.(pem|key|p12|pfx)$'
 
 # A filter is one typo away from being wrong, so check what rsync actually
 # intends to send before sending any of it.
