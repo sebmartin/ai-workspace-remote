@@ -331,6 +331,24 @@ for id in $want; do
   esac
   claude plugin install "$id" --scope user </dev/null \
     || { echo "WARNING: could not install $id"; continue; }
+  # An entry that changed form (marketplace to directory or #ref) leaves its old
+  # copy installed under another marketplace beside this one. It is removed only
+  # now that this one installed, so a failed install keeps the plugin working.
+  for old in $(jq -r --arg n "${id%@*}@" --arg id "$id" \
+      '.plugins | to_entries[]
+       | select((.key | startswith($n)) and .key != $id)
+       | select(any(.value[]; .scope == "user")) | .key' \
+      "$INSTALLED" 2>/dev/null || true); do
+    case " $want " in
+      *" $old "*)
+        echo "WARNING: $id and $old are both listed, keeping both"
+        continue ;;
+    esac
+    echo "plugin: $old is replaced by $id, uninstalling"
+    # --keep-data: the old copy's data directory can't be recovered, and
+    # switching back to that form would otherwise start from empty.
+    claude plugin uninstall "$old" --keep-data </dev/null >/dev/null 2>&1 || true
+  done
   claude plugin update "$id" </dev/null >/dev/null 2>&1 || true
 done
 
