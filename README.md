@@ -79,7 +79,7 @@ mode `auto`.
 | `env_file` | `roles/code/role.env` |
 
 Dev-work can create a worktree of a repository from `/src`, and `code` is the
-only server that can push to GitHub.
+server that pushes to GitHub, using the token in `secrets/github_token`.
 
 Roles stay a concept in the layout. A second server would be a new
 `templates/roles/<role>/` plus a compose service.
@@ -224,7 +224,8 @@ role.
 ### The stack name
 
 `STACK_NAME` names the Compose project, the containers (`<stack>-code`,
-`<stack>-samba`, `<stack>-backup`), the images and the servers in claude.ai. Lowercase letters, digits and dashes. Run `make down` before
+`<stack>-samba`, `<stack>-backup`), the images and the server in claude.ai.
+Lowercase letters, digits and dashes. Run `make down` before
 changing it, then `make up`. `make down` acts on the name in `.env`, so after
 an edit it no longer finds the old containers, which keep running on the same
 homes. The old images stay under the old name until you remove them.
@@ -409,7 +410,7 @@ those.
 
 ### Removing one
 
-Drop it from the role's list and restart. Anything the container installed that is no
+Drop it from the role's list and run `make up`. Anything the container installed that is no
 longer listed is uninstalled on the next start.
 
 Anything you install by hand inside a role with `claude plugin` persists
@@ -437,7 +438,7 @@ machine, and only until the disk does not. Push branches as you go.
 
 ### Working with GitHub
 
-Only `code` has the token, so it is the only server that can clone private
+`code` has the token, so it can clone private
 repositories, push or open pull requests.
 
 `gh` is in the image, from GitHub's own apt repo rather than Debian's, which
@@ -723,7 +724,7 @@ entrypoint does the same on every start:
   `WARNING: could not update codex`.
 - The role's `CLAUDE.md` and `settings.json` are installed from `/role` as
   managed files in `/etc/claude-code`, outside the home, so an edit to
-  `roles/code/` takes effect.
+  `roles/code/CLAUDE.md` or `roles/code/settings.json` takes effect.
 - Plugins in `CLAUDE_PLUGINS` are installed or updated, by kind of entry:
 
 | Entry | What a restart does | What it is for |
@@ -803,7 +804,8 @@ What a restart updates, and what needs `make up` or `make rebuild`, is in
 "What a restart updates".
 
 A deployment from the two-server version should run `make down` before
-`make up`, so the old `chat` container stops. `roles/chat` and `homes/chat`
+`make up`. `make down` removes the old `chat` container, which Compose
+no longer has a service for. `roles/chat` and `homes/chat`
 may remain. They are harmless, and `homes/chat` is still mirrored by the
 transcript backup.
 

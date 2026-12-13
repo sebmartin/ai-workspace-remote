@@ -47,6 +47,7 @@ def test_down_covers_the_samba_profile(mk):
     out = subprocess.run(["make", "-n", "down"], cwd=mk, check=True,
                          capture_output=True, text=True).stdout
     assert "--profile '*' down" in out
+    assert "--remove-orphans" in out
 
 
 def dry(d: Path, *args: str) -> str:

@@ -168,11 +168,20 @@ claude update </dev/null || echo "WARNING: could not check for claude updates"
 # to the image's version until this runs. Not fatal.
 #
 # Bounded, because npm retries an unreachable registry for minutes and the
-# workspace does not come up until this returns.
-timeout -k 5 120 npm install -g --no-fund --no-audit --loglevel=error \
+# workspace does not come up until this returns. The limit has to cover a
+# download of roughly 160 MB and its extraction, so it is generous; only TERM
+# is sent, which lets npm roll back instead of dying mid-extraction.
+#
+# npm's cache is pointed at a throwaway directory, because npm never prunes
+# ~/.npm and a restart keeps the container's filesystem: every release would
+# leave its tarball behind.
+codex_cache="$(mktemp -d 2>/dev/null)" || codex_cache=""
+timeout 600 npm install -g --no-fund --no-audit --loglevel=error \
   --fetch-retries=1 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=5000 \
+  ${codex_cache:+--cache="$codex_cache"} \
   @openai/codex@latest </dev/null \
   || echo "WARNING: could not update codex"
+[ -z "$codex_cache" ] || rm -rf "$codex_cache"
 echo "codex: $(codex --version 2>/dev/null || echo not installed)"
 
 INSTALLED="$CONFIG_DIR/plugins/installed_plugins.json"

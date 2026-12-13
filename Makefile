@@ -25,9 +25,11 @@ up: build ## Build anything stale and start the stack. Run this after any .env c
 
 # --profile '*' so a samba container started under an earlier COMPOSE_PROFILES
 # is removed too: Compose skips inactive profiles on down, which would leave the
-# share running after Samba was turned off.
+# share running after Samba was turned off. --remove-orphans also removes a
+# container whose service is gone from the compose file, such as a server
+# removed in an upgrade, which would otherwise keep running on its restart policy.
 down: ## Stop the stack, including Samba whatever COMPOSE_PROFILES says
-	docker compose --profile '*' down
+	docker compose --profile '*' down --remove-orphans
 
 restart: ROLE ?= code
 restart: ## Restart a role to update Claude Code, Codex and plugins and reapply its CLAUDE.md and settings.json: make restart ROLE=code (default code)

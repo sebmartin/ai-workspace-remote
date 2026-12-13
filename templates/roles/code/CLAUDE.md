@@ -3,7 +3,8 @@
 This is a general-purpose server. Coding, thread work and plain
 conversation all happen here.
 
-Coding work is in `/src`, one repository per directory. Clone a repository there before working on it.
+Coding work is in `/src`, one repository per directory. Clone a
+repository there before working on it.
 
 Threads are in `/workspace`, and are reached through the ai-workspace
 plugin.

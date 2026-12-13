@@ -67,6 +67,9 @@ ENV PATH=/home/claude/.local/bin:/home/claude/.nvm/current/bin:$PATH
 # no network.
 RUN npm install -g --no-fund --no-audit @openai/codex && rm -rf /home/claude/.npm
 
+# SHELL is kept in the image config and inherited by role images, so put it back.
+SHELL ["/bin/sh", "-c"]
+
 # Back to root so the entrypoint can align the uid before dropping to claude.
 USER root
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
