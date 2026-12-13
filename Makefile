@@ -43,9 +43,12 @@ logs: ## Follow logs
 ps: ## Show container status and health
 	docker compose ps
 
+# Runs as the claude user. A claude run as root rewrites /config/.claude.json as
+# root, and the next restart then loses every Remote Control session.
+# `docker compose exec <role> bash` still gives root.
 shell: ROLE ?= chat
-shell: ## Shell into a role: make shell ROLE=code (default chat)
-	docker compose exec $(ROLE) bash
+shell: ## Shell into a role as claude: make shell ROLE=code (default chat)
+	docker compose exec -u claude $(ROLE) bash
 
 # `run`, not `exec`: nothing is up yet, and the service cannot start without
 # credentials. Signing in is all this does, once for each role. The entrypoint
@@ -76,10 +79,13 @@ smb: ## Print the SMB address, user and password
 	printf '  user      claude\n'; \
 	printf '  password  %s\n\n' "$$pw"
 
+# Runs as the claude user, for the same reason as `shell`: a claude run as root
+# rewrites /config/.claude.json as root, and the next restart then loses every
+# Remote Control session.
 plugins: ## Show which plugins and versions are actually live
 	@for role in chat code; do \
 	  echo "$$role"; \
-	  docker compose exec $$role claude plugin list --json | jq '[.[] | {id, version, enabled}]'; \
+	  docker compose exec -u claude $$role claude plugin list --json | jq '[.[] | {id, version, enabled}]'; \
 	done
 
 backup-now: ## Run a snapshot and a transcript copy immediately
@@ -91,7 +97,7 @@ check: ## Validate the compose file and the shell scripts, and run the tests
 	else echo "compose: no .env here, skipped (tests/test_compose_config.py checks the file)"; fi
 	@command -v shellcheck >/dev/null 2>&1 \
 	  && shellcheck -x scripts/init.sh claude/entrypoint.sh samba/entrypoint.sh \
-	       backup/entrypoint.sh backup/scripts/*.sh \
+	       backup/entrypoint.sh backup/scripts/*.sh claude/root-shell.bashrc \
 	  && echo "shellcheck: ok" \
 	  || echo "shellcheck: not installed, skipped"
 	uv run --with pytest pytest -rs tests

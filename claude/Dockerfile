@@ -46,6 +46,11 @@ RUN curl -fsSL https://claude.ai/install.sh | bash -s stable
 
 # Back to root so the entrypoint can align the uid before dropping to claude.
 USER root
+
+# Root-only claude and codex functions for interactive bash: see the file.
+COPY root-shell.bashrc /tmp/root-shell.bashrc
+RUN cat /tmp/root-shell.bashrc >> /etc/bash.bashrc && rm /tmp/root-shell.bashrc
+
 COPY --chmod=755 entrypoint.sh /usr/local/bin/entrypoint.sh
 
 WORKDIR /workspace

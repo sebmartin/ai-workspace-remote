@@ -56,10 +56,16 @@ def dry(d: Path, *args: str) -> str:
 
 
 def test_role_defaults(mk):
-    assert "exec chat bash" in dry(mk, "shell")
-    assert "exec code bash" in dry(mk, "shell", "ROLE=code")
+    assert "exec -u claude chat bash" in dry(mk, "shell")
+    assert "exec -u claude code bash" in dry(mk, "shell", "ROLE=code")
     assert "run --rm code claude auth login" in dry(mk, "login")
     assert "run --rm chat claude auth login" in dry(mk, "login", "ROLE=chat")
+
+
+def test_exec_targets_that_run_claude_use_the_claude_user(mk):
+    assert "exec -u claude $role claude plugin list --json" in dry(mk, "plugins")
+    out = dry(mk, "backup-now")
+    assert "exec backup /opt/aiwr/commit.sh" in out and "-u claude" not in out
 
 
 def test_login_builds_first(mk):
