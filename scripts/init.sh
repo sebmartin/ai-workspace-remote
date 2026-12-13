@@ -300,8 +300,8 @@ if [ ! -e secrets/github_token ]; then
   gh_tok=""
   if [ -t 0 ]; then
     printf '\nA GitHub token lets the code role clone, push and open pull requests\n'
-    printf 'from /src. Leave it blank\n'
-    printf 'to skip, and add it later by writing secrets/github_token yourself.\n\n'
+    printf 'from /src. Leave it blank to skip, and add it later by writing\n'
+    printf 'secrets/github_token yourself.\n\n'
     # The permissions and a name are prefilled from the query string, so the
     # only thing left to pick is which repositories it covers.
     printf 'Generate one here, then pick the repositories it covers:\n'

@@ -1,6 +1,7 @@
 # This server
 
-This is a general-purpose server. Coding, thread work and plain conversation all happen here.
+This is a general-purpose server. Coding, thread work and plain
+conversation all happen here.
 
 Coding work is in `/src`, one repository per directory. Clone a repository there before working on it.
 
