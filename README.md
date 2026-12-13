@@ -411,8 +411,14 @@ those.
 
 ### Removing one
 
-Drop it from the role's list and restart. Anything the container installed that is no
-longer listed is uninstalled on the next start.
+Drop a directory or `#ref` entry from the role's list and restart, and it is
+uninstalled on the next start. A dropped marketplace entry stays installed
+until `claude plugin uninstall <name>@<marketplace>` removes it, because the
+container keeps no record of what it installed and cannot tell it from one
+installed by hand. Changing an entry's form (marketplace to directory or
+`#ref`, or one marketplace to another) replaces the old copy on the next
+start, once the new one has installed. If the new one fails to install, the
+old copy stays.
 
 Anything you install by hand inside a role with `claude plugin` persists
 in the role's home, but it is not recorded anywhere, so prefer the
@@ -828,7 +834,7 @@ and so is `roles/`.
 | Role up, nothing in claude.ai | blocked on a prompt. `docker attach <stack>-<role>` to see it, answer, detach with Ctrl+P Ctrl+Q, not Ctrl+C |
 | Role still follows old instructions or permissions | `CLAUDE.md` and `settings.json` are copied into place at start. Run `make restart` |
 | Sessions do not come back after a restart | more than ~4h elapsed |
-| `make plugins` shows `enabled: false` | the same plugin name is installed from two marketplaces |
+| `make plugins` shows `enabled: false` | the same plugin name is installed twice. The next start removes a user-scope copy that isn't listed, so what is left to fix by hand is a name listed twice in the role's list, or a copy installed at project or local scope. Drop one entry, or `claude plugin uninstall` the other copy |
 | Stop takes the full grace period | SIGTERM is not reaching claude, check `init: true` |
 | Share not visible in Finder | expected, connect with ⌘K, there is no discovery |
 | Backup container unhealthy | read `WARNINGS.md` in the workspace, which says which job failed and why |
