@@ -59,3 +59,11 @@ def test_nothing_private_is_tracked():
     files = subprocess.run(["git", "-C", REPO, "ls-files"], capture_output=True, text=True, check=True).stdout.split()
     assert "templates/roles/code/Dockerfile" in files
     assert not [f for f in files if f == ".env" or f.startswith(("roles/", "secrets/"))]
+
+
+def test_code_claude_md_is_for_everything():
+    text = (T / "code/CLAUDE.md").read_text()
+    opening = text.split("\n\n")[1].lower()
+    assert "coding" in opening and "thread work" in opening and "conversation" in opening
+    for kept in ("/src", "/workspace", "pull request", "push"):
+        assert kept in text

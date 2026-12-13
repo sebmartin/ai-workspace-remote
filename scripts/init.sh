@@ -89,7 +89,7 @@ ask() {
 echo "Checking .env"
 
 ask STACK_NAME \
-  "STACK_NAME names this stack: the Compose project, its containers and images, and its servers in claude.ai, which show as <name>-chat and <name>-code." \
+  "STACK_NAME names this stack: the Compose project, its containers and images, and its server in claude.ai, which shows as <name>-code." \
   ai-workspace name
 valid_name "$(get STACK_NAME)" \
   || die "STACK_NAME is set to $(get STACK_NAME), which is not a usable name." \
@@ -299,8 +299,8 @@ fi
 if [ ! -e secrets/github_token ]; then
   gh_tok=""
   if [ -t 0 ]; then
-    printf '\nA GitHub token is for the code role, which clones, pushes and opens\n'
-    printf 'pull requests from /src. The chat role never gets it. Leave it blank\n'
+    printf '\nA GitHub token lets the code role clone, push and open pull requests\n'
+    printf 'from /src. Leave it blank\n'
     printf 'to skip, and add it later by writing secrets/github_token yourself.\n\n'
     # The permissions and a name are prefilled from the query string, so the
     # only thing left to pick is which repositories it covers.
@@ -418,7 +418,6 @@ note "/src is not backed up. Push your work, or it only exists on this machine."
 
 echo
 echo "Ready. Review .env if you want to change anything, then:"
-echo "  make login ROLE=chat"
-echo "  make login ROLE=code"
+echo "  make login"
 echo "  make up"
-echo "Each role signs in separately."
+echo "  make codex-login    optional, to use Codex"
