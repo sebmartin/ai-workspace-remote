@@ -345,7 +345,9 @@ for id in $want; do
         continue ;;
     esac
     echo "plugin: $old is replaced by $id, uninstalling"
-    claude plugin uninstall "$old" </dev/null >/dev/null 2>&1 || true
+    # --keep-data: the old copy's data directory can't be recovered, and
+    # switching back to that form would otherwise start from empty.
+    claude plugin uninstall "$old" --keep-data </dev/null >/dev/null 2>&1 || true
   done
   claude plugin update "$id" </dev/null >/dev/null 2>&1 || true
 done

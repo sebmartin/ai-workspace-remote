@@ -421,8 +421,9 @@ start, once the new one has installed. If the new one fails to install, the
 old copy stays.
 
 Anything you install by hand inside a role with `claude plugin` persists
-in the role's home, but it is not recorded anywhere, so prefer the
-setting above for anything you would want back after a rebuild.
+in the role's home, except a user-scope plugin with the same name as a
+listed one, which the next start removes. It is not recorded anywhere, so
+prefer the setting above for anything you would want back after a rebuild.
 
 ## Source code, for coding work
 
@@ -834,7 +835,7 @@ and so is `roles/`.
 | Role up, nothing in claude.ai | blocked on a prompt. `docker attach <stack>-<role>` to see it, answer, detach with Ctrl+P Ctrl+Q, not Ctrl+C |
 | Role still follows old instructions or permissions | `CLAUDE.md` and `settings.json` are copied into place at start. Run `make restart` |
 | Sessions do not come back after a restart | more than ~4h elapsed |
-| `make plugins` shows `enabled: false` | the same plugin name is installed twice. The next start removes a user-scope copy that isn't listed, so what is left to fix by hand is a name listed twice in the role's list, or a copy installed at project or local scope. Drop one entry, or `claude plugin uninstall` the other copy |
+| `make plugins` shows `enabled: false` | the same plugin name is installed twice. The next start removes a user-scope copy that isn't listed, so what is left to fix by hand is a name listed twice in the role's list, or a copy installed at project or local scope. Drop one entry, or uninstall the other copy with `claude plugin uninstall <id>` (add `--scope project` or `--scope local` for a copy at that scope) |
 | Stop takes the full grace period | SIGTERM is not reaching claude, check `init: true` |
 | Share not visible in Finder | expected, connect with ⌘K, there is no discovery |
 | Backup container unhealthy | read `WARNINGS.md` in the workspace, which says which job failed and why |
