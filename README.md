@@ -560,8 +560,8 @@ make that work, and all four are easy to break:
 - **`/config/.claude.json` stays readable by the `claude` user.** A `claude`
   run as root can leave it root-owned. The next session then writes a fresh
   config without the machine id, and the next restart registers a new
-  environment and loses every session. The image runs `make shell` and
-  `make plugins` as `claude`, and routes `claude` and `codex` to `claude` in
+  environment and loses every session. `make shell` and
+  `make plugins` run as `claude`, and the image routes `claude` and `codex` to `claude` in
   root bash shells. To check:
 
   ```
@@ -763,6 +763,12 @@ make check       # validate the compose file and the shell scripts, and run the 
 still run as `claude`, and a banner says so. `command claude` runs Claude as
 root deliberately. The full path, `env claude` and scripts started from the
 shell also bypass the functions, as does a `/bin/sh` console.
+
+A one-off `docker compose exec <role> claude ...` or
+`docker compose exec <role> bash -c 'claude ...'` from the host also runs as
+root, because no interactive shell is involved and the functions do not
+exist. Add `-u claude` (as `make plugins` does) for any `claude` you run that
+way.
 
 `make up` builds anything stale and starts the stack, so it is also how you
 apply a change to a Dockerfile, a `role.env` or an entrypoint. `make restart`
