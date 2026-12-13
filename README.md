@@ -735,7 +735,7 @@ make logs        # follow
 make restart     # restart chat and code, which is the whole update ritual
 make plugins     # which plugins and versions are live, per role
 make login ROLE=code   # sign a role in, once each
-make shell ROLE=code   # a shell in a role, chat by default
+make shell ROLE=code   # a shell in a role as the claude user, chat by default
 make smb         # the SMB address, user and password, when Samba is on
 make init        # set up, or re-check, everything .env describes
 make backup-now  # force a snapshot and a transcript copy
