@@ -8,6 +8,7 @@ from conftest import REPO
 
 RELEASE = "ai-workspace@sebmartin/ai-workspace-plugin#release/3"
 T = REPO / "templates" / "roles"
+ROLES = sorted(p.name for p in T.iterdir() if p.is_dir())
 
 
 def plugins(role: str) -> list[str]:
@@ -18,13 +19,12 @@ def plugins(role: str) -> list[str]:
     return lines[0].split("=", 1)[1].strip('"').split()
 
 
+def test_code_is_the_only_role():
+    assert ROLES == ["code"]
+
+
 def test_role_folders_have_their_files():
-    assert sorted(p.name for p in (T / "chat").iterdir()) == ["CLAUDE.md", "role.env", "settings.json"]
     assert sorted(p.name for p in (T / "code").iterdir()) == ["CLAUDE.md", "Dockerfile", "role.env", "settings.json"]
-
-
-def test_chat_settings_are_empty():
-    assert json.loads((T / "chat/settings.json").read_text()) == {}
 
 
 def test_code_settings_add_the_workspace():
@@ -33,7 +33,6 @@ def test_code_settings_add_the_workspace():
 
 
 def test_each_role_lists_its_plugins():
-    assert plugins("chat") == [RELEASE]
     assert plugins("code") == [RELEASE, "dev-work@sebmartin/dev-work"]
 
 
@@ -50,8 +49,8 @@ def test_roles_are_ignored_and_templates_are_not():   # Review Focus 3
     if not (REPO / ".git").exists():
         pytest.skip("SKIP: not a git checkout")
     ignored = lambda p: subprocess.run(["git", "-C", REPO, "check-ignore", "-q", p]).returncode == 0
-    assert ignored("roles/chat/role.env") and ignored(".env") and ignored("secrets/github_token")
-    assert not ignored("templates/roles/chat/role.env")
+    assert ignored("roles/code/role.env") and ignored(".env") and ignored("secrets/github_token")
+    assert not ignored("templates/roles/code/role.env")
 
 
 def test_nothing_private_is_tracked():

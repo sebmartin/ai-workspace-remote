@@ -21,7 +21,7 @@ x-env: &env
   WORKSPACE_GID: ${WORKSPACE_GID:-1000}
   TZ: ${TZ:-UTC}
 
-# What chat and code share. Each service merges it with <<: *claude and
+# What every role shares. Each service merges it with <<: *claude and
 # declares no environment of its own, because a second environment block
 # would replace this one rather than add to it.
 x-claude: &claude
@@ -36,7 +36,7 @@ x-claude: &claude
   # --spawn is not optional. Without it remote-control asks which spawn mode
   # to use and blocks on stdin, and the service has a terminal with nobody
   # attached, so it waits there forever with no error and no connection.
-  # Both roles run in auto mode.
+  # Every role runs in auto mode.
   command: ["claude", "remote-control", "--spawn=same-dir", "--permission-mode", "auto"]
 
   environment:
@@ -48,6 +48,8 @@ x-claude: &claude
     # workspace. Its own default is under ~/.config, which is not mounted.
     # The entrypoint seeds /workspace there unless a value is already set.
     AI_WORKSPACE_CONFIG_DIR: /config/ai-workspace
+    # Puts Codex's login in the mounted home, so it survives a recreate.
+    CODEX_HOME: /config/codex
     # Who commits, for work in /src. `make init` takes these from the host.
     GIT_USER_NAME: ${GIT_USER_NAME:-}
     GIT_USER_EMAIL: ${GIT_USER_EMAIL:-}
@@ -57,34 +59,19 @@ x-claude: &claude
 
 services:
 
-  chat:
-    <<: *claude
-    # No build args. The uid is applied at startup, not baked in, so changing
-    # it in .env needs a recreate like every other setting and never a rebuild.
-    # This is the base image that code builds on.
+  # Never starts. It exists only so Compose names the base image
+  # (${STACK_NAME}-claude), which code builds on. make build builds it
+  # first. build-only must never go in COMPOSE_PROFILES.
+  base:
+    profiles: [build-only]
     build: ./claude
     image: ${STACK_NAME}-claude
-    container_name: ${STACK_NAME}-chat
-    # The server name in claude.ai. Claude Code registers with os.hostname()
-    # and nothing else overrides it. Unset gives you the container ID.
-    # Changing it needs a recreate, not a restart.
-    hostname: ${STACK_NAME}-chat
-    working_dir: /workspace
-    env_file: ./roles/chat/role.env
-    volumes:
-      - ${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/workspace:/workspace
-      # One directory, via CLAUDE_CONFIG_DIR above. Not $HOME: mounting over
-      # the home would hide /home/claude/.local, where Claude and uv are
-      # installed. Not two separate mounts either, because .claude.json is
-      # rewritten by rename and a single-file bind mount cannot be replaced,
-      # so anything Claude recorded there was silently lost on restart.
-      - ${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/homes/chat:/config
-      # The role's instructions, settings and plugins. Read-only, and the
-      # entrypoint copies the managed files out of it as root.
-      - ./roles/chat:/role:ro
 
   code:
     <<: *claude
+    # No build args for the uid. It is applied at startup, not baked in, so
+    # changing it in .env needs a recreate like every other setting and
+    # never a rebuild.
     # make builds the base image first. A parallel build would look up
     # ${STACK_NAME}-claude before it exists and try to pull it.
     build:
@@ -93,17 +80,26 @@ services:
         BASE_IMAGE: "${STACK_NAME}-claude"
     image: ${STACK_NAME}-code
     container_name: ${STACK_NAME}-code
+    # The server name in claude.ai. Claude Code registers with os.hostname()
+    # and nothing else overrides it. Unset gives you the container ID.
+    # Changing it needs a recreate, not a restart.
     hostname: ${STACK_NAME}-code
     working_dir: /src
     env_file: ./roles/code/role.env
     volumes:
       - ${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/workspace:/workspace
       - ${SRC_MOUNT:-${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/src}:/src
+      # One directory, via CLAUDE_CONFIG_DIR above. Not $HOME: mounting over
+      # the home would hide /home/claude/.local, where Claude and uv are
+      # installed. Not two separate mounts either, because .claude.json is
+      # rewritten by rename and a single-file bind mount cannot be replaced,
+      # so anything Claude recorded there was silently lost on restart.
       - ${AIWR_ROOT:?AIWR_ROOT is not set. Run `make init`.}/homes/code:/config
+      # The role's instructions, settings and plugins. Read-only, and the
+      # entrypoint copies the managed files out of it as root.
       - ./roles/code:/role:ro
     # A file rather than an environment entry here, so it stays out of
-    # `docker inspect`. The entrypoint reads it into GH_TOKEN. Only code
-    # gets it.
+    # `docker inspect`. The entrypoint reads it into GH_TOKEN.
     secrets:
       - github_token
 

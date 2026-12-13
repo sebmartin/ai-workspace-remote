@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO
-from test_templates import plugins
+from test_templates import ROLES, plugins
 
 
 @pytest.fixture
@@ -56,25 +56,27 @@ def vols(svc: dict) -> dict[str, dict]:
 
 def test_names_come_from_the_stack_name(checkout):
     c = config(checkout); s = c["services"]
-    assert c["name"] == "t1" and set(s) == {"chat", "code", "backup"}
+    assert c["name"] == "t1" and set(s) == {"code", "backup"}
     for n in s:
         assert s[n]["container_name"] == f"t1-{n}" and s[n]["image"].startswith("t1-")
-    assert s["chat"]["hostname"] == "t1-chat" and s["code"]["hostname"] == "t1-code"
-    assert s["chat"]["image"] == "t1-claude" and s["code"]["image"] == "t1-code"
+    assert s["code"]["hostname"] == "t1-code" and s["code"]["image"] == "t1-code"
 
 
-def test_code_builds_on_the_base_image(checkout):
-    s = config(checkout)["services"]
-    assert s["chat"]["build"]["context"] == str(checkout / "claude")
+def test_base_image_is_built_by_a_service_that_never_starts(checkout):
+    (checkout / "secrets/smb_password").write_text("x")
+    s = config(checkout, COMPOSE_PROFILES="samba,build-only")["services"]
+    assert set(s) == {"code", "backup", "samba", "base"}
+    assert s["base"]["profiles"] == ["build-only"]
+    assert s["base"]["build"]["context"] == str(checkout / "claude")
+    assert s["base"]["image"] == "t1-claude"
     assert s["code"]["build"]["context"] == str(checkout / "roles/code")
     assert s["code"]["build"]["args"]["BASE_IMAGE"] == "t1-claude"
 
 
-def test_chat_works_in_workspace_without_src_or_token(checkout):
-    chat = config(checkout)["services"]["chat"]
-    assert chat["working_dir"] == "/workspace" and not chat.get("secrets")
-    assert set(vols(chat)) == {"/workspace", "/config", "/role"}
-    assert not {"GH_TOKEN", "GITHUB_TOKEN"} & set(chat["environment"])
+def test_codex_keeps_its_login_in_each_role_home(checkout):
+    s = config(checkout)["services"]
+    for role in ROLES:
+        assert s[role]["environment"]["CODEX_HOME"] == "/config/codex"
 
 
 def test_code_works_in_src_with_workspace_and_token(checkout):
@@ -89,7 +91,7 @@ def test_code_works_in_src_with_workspace_and_token(checkout):
 
 def test_each_role_has_its_home_and_role_folder(checkout):
     s = config(checkout)["services"]
-    for role in ("chat", "code"):
+    for role in ROLES:
         assert vols(s[role])["/config"]["source"] == str(root(checkout) / "homes" / role)
         r = vols(s[role])["/role"]
         assert r["source"] == str(checkout / "roles" / role) and r["read_only"] is True
@@ -107,27 +109,27 @@ def test_nothing_mounts_the_checkout_roles_or_secrets(checkout):
 
 def test_every_role_keeps_its_config_in_its_home(checkout):
     s = config(checkout)["services"]
-    for role in ("chat", "code"):
+    for role in ROLES:
         assert s[role]["environment"]["CLAUDE_CONFIG_DIR"] == "/config"
         assert s[role]["environment"]["AI_WORKSPACE_CONFIG_DIR"] == "/config/ai-workspace"
 
 
 def test_plugins_come_from_each_role(checkout):
     s = config(checkout)["services"]
-    for role in ("chat", "code"):
+    for role in ROLES:
         assert s[role]["environment"]["CLAUDE_PLUGINS"].split() == plugins(role)
 
 
-def test_both_roles_run_remote_control_in_auto_mode(checkout):
+def test_every_role_runs_remote_control_in_auto_mode(checkout):
     s = config(checkout)["services"]
-    for role in ("chat", "code"):
+    for role in ROLES:
         assert s[role]["command"] == ["claude", "remote-control", "--spawn=same-dir", "--permission-mode", "auto"]
 
 
 def test_old_env_keys_have_no_effect(checkout):
     s = config(checkout, CLAUDE_HOSTNAME="old-host", CLAUDE_PERMISSION_MODE="plan",
                CLAUDE_PLUGINS="junk@example/junk")["services"]
-    for role in ("chat", "code"):
+    for role in ROLES:
         assert s[role]["hostname"] == f"t1-{role}"
         assert s[role]["command"][-1] == "auto"
         assert s[role]["environment"]["CLAUDE_PLUGINS"].split() == plugins(role)
